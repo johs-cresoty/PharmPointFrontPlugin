@@ -12,7 +12,7 @@ import { SocketGateway } from "../pos/socket-gateway";
 import { navigate, onCleanup } from "../router";
 import { showResult } from "../ui/show-result";
 import { showPhoneInput } from "../ui/phone-input";
-import { CONSENT_SUBTITLE } from "../ui/consent-terms";
+import { CONSENT_SUBTITLE, MEMBER_CHECK_CAPTION, PHONE_RELAY_CAPTION } from "../ui/consent-terms";
 import { checkMember } from "./member-check";
 import { hideScreen } from "../ui/stage";
 import { showIdle } from "../ui/idle";
@@ -106,14 +106,15 @@ function cancelToIdle(): void {
   void renderIdle();
 }
 
-// 번호 입력 → 약관 동의 → 동의 처리 완료 (Figma 동의 개편 플로우). 무입력 타이머도 화면이 직접 관리한다.
-// 번호 회신은 동의 처리 완료 [확인] 뒤에 한다. 안내 문구는 조회와 같다(네이버도 조회 화면으로 받는다).
+// 번호 입력 [확인] → 번호 회신 → 대기화면. 약관 동의 화면은 띄우지 않는다. 무입력 타이머도 화면이 직접 관리한다.
 function renderPhoneInput(): void {
   idleActive = false;
 
   showPhoneInput({
     header: { kind: "title", text: "휴대폰 번호를 입력하세요" },
     consentSubtitle: CONSENT_SUBTITLE.lookup,
+    skipConsent: true,
+    caption: PHONE_RELAY_CAPTION,
     inactivitySec: inactivityDuration,
     onSubmit: async (phone) => {
       await SocketGateway.sendCATPhoneNumber(phone);
@@ -126,7 +127,7 @@ function renderPhoneInput(): void {
 }
 
 // ─── CAT_REQUEST_CUSTOMER (조회 → 회원코드 응답) ─
-// 조회 화면과 같은 번호 입력 → 회원 확인 → 약관 동의 → 동의 처리 완료를 쓴다. 미가입은 약관 동의 전에 번호 입력에서 안내(05-1).
+// 번호 입력 → 회원 확인 → 고객코드 회신. 약관 동의는 받지 않는다. 미가입은 번호 입력에서 안내(05-1).
 
 function renderCustomerLookup(): void {
   idleActive = false;
@@ -134,6 +135,8 @@ function renderCustomerLookup(): void {
   showPhoneInput({
     header: { kind: "title", text: "휴대폰 번호를 입력하세요" },
     consentSubtitle: CONSENT_SUBTITLE.lookup,
+    skipConsent: true,
+    caption: MEMBER_CHECK_CAPTION,
     inactivitySec: inactivityDuration,
     checkMember: (phone) => checkMember(phone, "조회"),
     onSubmit: async (phone) => {

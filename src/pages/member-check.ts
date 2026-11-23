@@ -1,8 +1,8 @@
 /**
- * 약관 동의 전 회원 확인 — 조회 · 사용 흐름의 번호 입력 [확인] 에서 부른다 (phone-input checkMember).
+ * 회원 확인 — 조회 · 사용 · 고객 확인 흐름의 번호 입력 [확인] 에서 부른다 (phone-input checkMember).
  *
- * 등록된 회원이면 약관 동의로 넘어가고, 미등록이면 번호 입력 화면에 "등록된 회원이 없습니다".
- * 잔액 조회는 동의 처리 완료 [확인] 뒤에 각 흐름이 한다.
+ * 등록된 회원이면 다음 처리로 넘어가고, 미등록이면 번호 입력 화면에 "등록된 회원이 없습니다".
+ * 잔액 조회는 회원 확인 뒤에 각 흐름이 한다.
  * 적립은 부르지 않는다 — 미등록 번호는 서버가 임시 고객으로 등록해 적립한다.
  */
 import { getCustomer, inquiryFailureNote } from "../features/point-inquiry/point-inquiry.service";

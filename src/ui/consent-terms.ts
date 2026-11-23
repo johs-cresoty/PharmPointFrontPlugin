@@ -64,6 +64,12 @@ export function phoneInputCaption(earn: boolean): string[] {
     : [base];
 }
 
+/** 번호 입력 화면 안내 — 약관 동의 없이 회원 확인만 하는 흐름 (조회 · 사용 · 고객 확인). */
+export const MEMBER_CHECK_CAPTION = ["입력한 번호는 회원 확인에 사용합니다."];
+
+/** 번호 입력 화면 안내 — 캣포스 휴대폰 번호 요청 (회원 확인 없이 번호만 전달). */
+export const PHONE_RELAY_CAPTION = ["입력한 번호는 약국 포스로 전달됩니다."];
+
 /** 굵은 이름표 + 본문 한 줄. label 만 있으면 이름표 한 줄, text 만 있으면 본문 한 줄. */
 export type TermsLine = { label?: string; text?: string };
 

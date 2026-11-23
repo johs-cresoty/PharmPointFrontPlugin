@@ -10,6 +10,9 @@
  *   약관 동의 [동의]        → (onAgree) → 동의 처리 완료 (만 14세 · 필수가 체크돼야 눌린다)
  *   동의 처리 완료 [확인]    → onSubmit (서버 호출 · 회신)
  *
+ * skipConsent 면 약관 동의 · 동의 처리 완료 없이 번호 입력 [확인] → (회원 확인) → 바로 onSubmit.
+ * 약관 동의는 적립 · 마케팅 동의 요청에서만 받는다.
+ *
  * 회원 확인(checkMember)은 조회 · 사용만 넘긴다. 미등록이면 번호 입력 화면에 "등록된 회원이 없습니다".
  * 서버 호출과 회신은 부르는 쪽(checkMember · onSubmit)이 맡고, 결과만 돌려준다.
  *   done     — 다음 화면으로 넘어갔다 (이 화면은 그대로 둔다. 넘어간 화면이 덮는다)
@@ -51,6 +54,13 @@ export type PhoneInputOptions = {
   inactivitySec: number;
   /** 번호 입력 [확인] — 약관 동의 전 회원 확인 (조회 · 사용). 없으면 바로 약관 동의로. */
   checkMember?: (phone: string) => Promise<MemberCheckOutcome>;
+  /**
+   * 약관 동의를 받지 않는다 — 번호 입력 [확인] → (회원 확인) → 바로 onSubmit.
+   * 휴대폰 번호 요청 · 고객 확인 · 조회 · 사용.
+   */
+  skipConsent?: boolean;
+  /** 번호 입력 화면 확인 버튼 위 안내. 없으면 약관 동의 흐름의 기본 문구(phoneInputCaption). */
+  caption?: string[];
   /** 약관 동의 [동의] — 동의 처리 완료 화면을 띄우기 직전에 부른다 (마케팅 동의 요청의 회신). */
   onAgree?: (phone: string, consent: ConsentChecks) => void;
   /** 동의 처리 완료 [확인] — 입력 번호와 약관 동의 체크 상태를 넘긴다. */
@@ -160,6 +170,10 @@ function PhoneInputScreen(o: PhoneInputOptions) {
         return;
       }
     }
+    if (o.skipConsent) {
+      await submit();
+      return;
+    }
     setChecks(EMPTY_CHECKS);
     setTerms(null);
     setStep("consent");
@@ -222,7 +236,7 @@ function PhoneInputScreen(o: PhoneInputOptions) {
           onDigit={(d) => edit((p) => (p.length < MAX_PHONE ? p + d : p))}
           onDelete={() => edit((p) => p.slice(0, -1))}
           onDeleteAll={() => edit(() => "")}
-          caption={phoneInputCaption(!!o.earn)}
+          caption={o.caption ?? phoneInputCaption(!!o.earn)}
           canConfirm={canConfirm}
           loading={loading}
           onConfirm={() => void toConsent()}

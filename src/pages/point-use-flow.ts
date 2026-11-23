@@ -18,7 +18,7 @@ import { SocketGateway } from "../pos/socket-gateway";
 import { navigate, onCleanup } from "../router";
 import { isUnreachable, showPhoneInput, type PhoneSubmitOutcome } from "../ui/phone-input";
 import { showUsePointInput } from "../ui/use-point-input";
-import { CONSENT_SUBTITLE } from "../ui/consent-terms";
+import { CONSENT_SUBTITLE, MEMBER_CHECK_CAPTION } from "../ui/consent-terms";
 import { checkMember } from "./member-check";
 import { hideScreen } from "../ui/stage";
 import { log } from "../utils/log";
@@ -93,6 +93,8 @@ export async function renderPointUseFlow(): Promise<void> {
     showPhoneInput({
       header,
       consentSubtitle: CONSENT_SUBTITLE.use,
+      skipConsent: true,
+      caption: MEMBER_CHECK_CAPTION,
       inactivitySec,
       onSubmit: async () => "done",
       onClose: returnToIdle,
@@ -112,6 +114,8 @@ export async function renderPointUseFlow(): Promise<void> {
   showPhoneInput({
     header,
     consentSubtitle: CONSENT_SUBTITLE.use,
+    skipConsent: true,
+    caption: MEMBER_CHECK_CAPTION,
     inactivitySec,
     checkMember: (phone) => checkMember(phone, "사용"),
     onSubmit: async (phone) => {
@@ -135,7 +139,7 @@ export async function renderPointUseFlow(): Promise<void> {
 
 /**
  * 번호로 잔액 조회. 화면에 보일 결과(미가입 · 오류)도 여기서 정한다.
- * 회원 여부는 약관 동의 전에 확인했다(checkMember) — 여기는 동의 처리 완료 [확인] 뒤다.
+ * 회원 여부는 번호 입력 [확인] 때 확인했다(checkMember). 약관 동의는 받지 않는다.
  */
 async function lookupForUse(
   phone: string,
