@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { canAgree, isAllChecked, type ConsentChecks, type ConsentKey } from "./consent-terms";
 
-// 약관 동의 화면 — 만 14세 확인 · 필수 1 · 선택 3 을 받는다.
+// 약관 동의 화면 — 만 14세 확인 · 필수 1 · 선택 2 를 받는다.
 //
 // 디자인: Figma「커넥트_고객화면_디자인」 동의 개편 플로우 07-2 (디자인 메모 반영안_네이버, node 369:1293).
 //   체크 해제 상자는 07-1 (node 369:1217) 의 회색 상자.
+// 항목 제목 · 설명 문구는 사업기획 전달 자료「약국서비스동의 v2.5」목업 05 를 따른다
+//   (항목당 목적·보유·이용 조건만 짧게. 처리자 · 발송 대행 등 상세는 약관 전문).
 // 네이버(PharmPointFrontPlugin-Naver)와 토스(PharmPointFrontPlugin)가 같은 파일을 쓴다.
 // 고칠 때는 두 저장소의 src/ui/ConsentView.tsx 를 함께 고친다.
 //
@@ -42,8 +44,6 @@ type Item = {
   title: string;
   /** 줄마다 하나. */
   lines: Part[][];
-  /** 줄 사이 간격 (크레소티 항목만 3). */
-  gap?: boolean;
 };
 
 function items(store: string): Item[] {
@@ -51,50 +51,30 @@ function items(store: string): Item[] {
     {
       key: "privacy",
       required: true,
-      title: "약국 서비스 개인정보 수집·이용 동의",
+      title: `${store} 서비스 이용 (휴대전화번호·포인트 내역)`,
       lines: [
-        [`처리자: ${store} / 항목: 휴대전화번호, 포인트 내역`],
-        ["목적: 포인트 등록·적립·사용·조회"],
-        [{ b: "보유: 회원 탈퇴 시 또는 최종 거래일로부터 5년 중 먼저 도래하는 때" }],
-        [{ b: "동의하지 않으면 포인트가 적립되지 않습니다." }],
-      ],
-    },
-    {
-      key: "medication",
-      required: false,
-      title: "복약안내 문자 받기 (개인정보 수집·이용 포함)",
-      lines: [
-        [`처리자: ${store} / 항목: 휴대전화번호 / 내용: 복약안내 문자(팜페이 확인 링크) · 광고 아님`],
-        [{ b: "보유: 철회·복약안내 서비스 종료·목적 달성 중 먼저 도래하는 때" }, ` / 발송: ${store} (대행 크레소티)`],
+        [
+          "회원 확인·포인트·복약안내 문자(광고 아님) · ",
+          { b: "보유: 탈퇴 또는 최종 거래 후 5년" },
+          " · 동의하시면 포인트·복약안내를 이용할 수 있습니다.",
+        ],
       ],
     },
     {
       key: "pharmacyAd",
       required: false,
-      title: "광고성 정보 수신 동의 — 혜택 안내 문자 (개인정보 이용 포함)",
-      lines: [
-        [`처리자: ${store} / 항목: 휴대전화번호 / 내용: 할인·쿠폰 이벤트·포인트 안내`],
-        [
-          { b: "보유: 철회·포인트 탈퇴·해당 광고 서비스 종료·목적 달성 중 먼저 도래하는 때" },
-          ` / 발송: ${store} (대행 크레소티) / `,
-          { b: "언제든 수신거부 가능" },
-        ],
-      ],
+      title: `${store} 혜택 문자 (광고)`,
+      lines: [["휴대전화번호로 할인·쿠폰 안내 · ", { b: "보유: 철회 시까지" }, " · 언제든 수신 거부 가능"]],
     },
     {
       key: "cresotyAd",
       required: false,
-      title: "광고성 정보 수신 동의 — 제휴 혜택 문자 (개인정보 수집·이용 포함)",
-      gap: true,
+      title: "크레소티 제휴 혜택 문자 (광고)",
       lines: [
         [
-          "크레소티(포인트 운영사)가 별도로 번호를 받아 제휴사 혜택·이벤트, 보험 등 제휴상품 프로모션을 문자로 안내합니다. 보험 가입이나 제휴사 정보 제공은 별도 동의 후에만 진행합니다.",
-        ],
-        [
-          "처리자: 크레소티 / 항목: 휴대전화번호 / ",
-          { b: "보유: 철회·크레소티 해당 마케팅 서비스 종료·목적 달성 중 먼저 도래하는 때" },
-          " (2년마다 수신 의사 확인) / ",
-          { b: "언제든 수신거부 가능" },
+          "휴대전화번호로 크레소티·제휴사 혜택 안내(보험 등 제휴상품 포함) · ",
+          { b: "보유: 철회 시까지" },
+          " · 언제든 수신 거부 가능",
         ],
       ],
     },
@@ -143,7 +123,7 @@ export default function ConsentView(p: ConsentViewProps) {
           <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
             <span className="text-[16px] font-semibold leading-[25px] text-ui-text">전체 동의</span>
             <span className="text-[13px] font-normal leading-[17px] text-ui-text-sub">
-              만 14세 확인, 필수 1개, 선택 3개 항목에 한 번에 동의합니다. 선택 항목은 개별 해제할 수 있습니다.
+              만 14세 확인, 필수 1개, 선택 2개 항목에 한 번에 동의합니다. 선택 항목은 개별 해제할 수 있습니다.
             </span>
           </span>
         </button>
@@ -174,10 +154,6 @@ export default function ConsentView(p: ConsentViewProps) {
             onOpenTerms={() => p.onOpenTerms(it.key)}
           />
         ))}
-
-        <p className="pb-[4px] pt-[6px] text-[13px] font-normal leading-[17px] text-ui-text-sub">
-          선택 항목은 동의하지 않아도 포인트는 그대로 이용할 수 있습니다.
-        </p>
       </div>
 
       {/* 버튼 영역 — y=750, 위 1px 선 */}
@@ -252,7 +228,7 @@ function ConsentItem({
       <div
         onClick={onToggle}
         aria-hidden="true"
-        className={`flex cursor-pointer flex-col pl-[30px] ${item.gap ? "gap-[3px]" : ""}`}
+        className="flex cursor-pointer flex-col pl-[30px]"
       >
         {item.lines.map((line, i) => (
           <p key={i} className="text-[13px] font-normal leading-[17px] text-ui-text-sub">

@@ -23,7 +23,6 @@ export type ConsentDoneViewProps = {
 
 export default function ConsentDoneView(p: ConsentDoneViewProps) {
   const rows = [
-    p.checks.medication && `${p.storeName} 복약안내`,
     p.checks.pharmacyAd && `${p.storeName} 광고 수신`,
     p.checks.cresotyAd && "크레소티 광고 수신",
   ].filter((r): r is string => !!r);
@@ -42,7 +41,7 @@ export default function ConsentDoneView(p: ConsentDoneViewProps) {
 
       {/* 결과 안내 — y=290 */}
       <p className="absolute left-[24px] top-[290px] w-[486px] text-center text-[20px] font-medium leading-[30px] text-ui-text">
-        {p.storeName} 포인트 등록이 완료되었습니다.
+        {p.storeName} 서비스 등록이 완료되었습니다.
       </p>
 
       {/* 선택 동의 결과 — y=360 */}

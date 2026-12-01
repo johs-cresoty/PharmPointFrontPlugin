@@ -122,7 +122,7 @@ function PhoneInputScreen(o: PhoneInputOptions) {
   const [errorPopup, setErrorPopup] = useState<"network" | "server" | null>(null);
   const [unavailable, setUnavailable] = useState(o.pointUnavailable ?? null);
 
-  // 매장명 — "○○약국" · "[가맹약국명]" 자리에 쓴다. 못 받으면 기본 이름.
+  // 매장명 — "○○약국" · "[약국명]" 자리에 쓴다. 못 받으면 기본 이름.
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
@@ -181,7 +181,7 @@ function PhoneInputScreen(o: PhoneInputOptions) {
 
   const toggleAll = () => {
     const next = !isAllChecked(checks);
-    setChecks({ age14: next, privacy: next, medication: next, pharmacyAd: next, cresotyAd: next });
+    setChecks({ age14: next, privacy: next, pharmacyAd: next, cresotyAd: next });
   };
   const toggle = (key: keyof ConsentChecks) => setChecks((c) => ({ ...c, [key]: !c[key] }));
 

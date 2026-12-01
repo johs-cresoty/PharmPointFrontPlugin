@@ -171,7 +171,6 @@ function renderMarketingConsent(): void {
       replied = true;
       void SocketGateway.sendCATMarketingConsent(phone, {
         privacyRequired: consent.privacy,
-        medicationSms: consent.medication,
         pharmacyAd: consent.pharmacyAd,
         cresotyAd: consent.cresotyAd,
       });
