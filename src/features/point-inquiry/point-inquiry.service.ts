@@ -90,6 +90,27 @@ export async function getCustomer(phone: string): Promise<InquiryResult> {
 }
 
 /**
+ * 그 번호로 등록된 회원의 고객코드 목록 (약관 동의 조회 · 저장에 쓸 고객코드 확인용).
+ * 같은 번호로 고객이 여럿 등록돼 있을 수 있다. 미등록이면 빈 목록. 서버가 실패로 회신하면 던진다.
+ * GET /api/terminals/customers
+ */
+export async function listCustomerCodes(phone: string): Promise<string[]> {
+  const { data } = await apiClient.get<ApiEnvelope<CustomerListDto>>(
+    "/api/terminals/customers",
+    {
+      params: {
+        TAXNO:      currentTaxNo(),
+        CST_HP:     phone,
+        CMPTR_NAME: POS_COMMON.CMPTR_NAME,
+        POS_VER:    POS_COMMON.POS_VER,
+      },
+    },
+  );
+  if (data.CODE !== "0000") throw new Error(`회원 조회 실패(코드 ${data.CODE}) ${data.MSG ?? ""}`.trim());
+  return (data.DATA?.LIST ?? []).map((c) => (c.CST_CODE ?? "").trim()).filter((c) => c !== "");
+}
+
+/**
  * 포인트 잔액 상세 조회.
  * GET /api/terminals/customers/code
  */

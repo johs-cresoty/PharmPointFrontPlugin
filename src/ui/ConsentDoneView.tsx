@@ -1,10 +1,12 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ConsentChecks } from "./consent-terms";
 
-// 동의 처리 완료 화면 — 약관 동의 다음, 포인트 처리(조회·적립·사용) 전에 보인다.
-// [확인] 을 누르면 부르는 쪽이 포인트 처리를 시작한다. 처리 중이면 버튼에 돌아가는 아이콘.
+// 동의 처리 완료 화면 — 마케팅 수신동의에서 약관 동의 다음에 보인다 (적립은 이 화면 없이 바로 적립).
+// [확인] 을 누르거나 자동 닫힘 시간이 지나면 부르는 쪽이 대기화면으로 돌아간다. 처리 중이면 버튼에 돌아가는 아이콘.
+// 자동 닫힘은 결과 화면(적립 · 사용 완료 등)과 같다 — 같은 설정값(결과 화면 대기 시간)을 받아 카운트다운하고,
+// 0 이하면 카운트다운 없이 [확인] 으로만 닫는다.
 //
-// 디자인: Figma「커넥트_고객화면_디자인」 동의 개편 플로우 08-6 (node 323:3762).
+// 디자인: Figma「커넥트_고객화면_디자인」 08-6 (node 323:3762), 자동 닫힘 문구는 261214_완료화면 통합 08-6 (node 519:1192).
 // 네이버(PharmPointFrontPlugin-Naver)와 토스(PharmPointFrontPlugin)가 같은 파일을 쓴다.
 // 고칠 때는 두 저장소의 src/ui/ConsentDoneView.tsx 를 함께 고친다.
 //
@@ -16,12 +18,47 @@ export type ConsentDoneViewProps = {
   /** 의사표시일 (YYYY-MM-DD). */
   date: string;
   loading: boolean;
+  /** 자동 닫힘까지 초 (결과 화면 대기 시간). 0 이하면 카운트다운 없이 [확인] 으로만 닫는다. */
+  seconds: number;
+  /** [확인] 또는 자동 닫힘. 한 번만 불린다. */
   onConfirm: () => void;
   /** 오류 팝업 등 화면 위에 덮는 것. */
   children?: ReactNode;
 };
 
 export default function ConsentDoneView(p: ConsentDoneViewProps) {
+  const { seconds } = p;
+  const [remaining, setRemaining] = useState(seconds);
+
+  // [확인] 과 자동 닫힘이 겹쳐도 한 번만 돌아가게 한다 (결과 화면과 같은 방식).
+  const doneRef = useRef(false);
+  const onConfirmRef = useRef(p.onConfirm);
+  onConfirmRef.current = p.onConfirm;
+  const loadingRef = useRef(p.loading);
+  loadingRef.current = p.loading;
+  const finish = () => {
+    if (doneRef.current || loadingRef.current) return;
+    doneRef.current = true;
+    onConfirmRef.current();
+  };
+
+  useEffect(() => {
+    if (seconds <= 0) return;
+    setRemaining(seconds);
+    const interval = setInterval(() => {
+      setRemaining((r) => {
+        if (r <= 1) {
+          clearInterval(interval);
+          finish();
+          return 0;
+        }
+        return r - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seconds]);
+
   const rows = [
     p.checks.pharmacyAd && `${p.storeName} 광고 수신`,
     p.checks.cresotyAd && "크레소티 광고 수신",
@@ -69,15 +106,17 @@ export default function ConsentDoneView(p: ConsentDoneViewProps) {
         </div>
       )}
 
-      {/* 안내 — y=706 */}
-      <p className="absolute left-[24px] top-[706px] w-[486px] text-center text-[18px] font-normal leading-[22px] text-ui-text-sub">
-        처리 결과를 확인한 후 확인을 눌러 주세요.
-      </p>
+      {/* 자동 닫힘 카운트다운 — y=706 */}
+      {seconds > 0 && (
+        <p className="absolute left-[24px] top-[706px] w-[486px] whitespace-nowrap text-center text-[18px] font-normal leading-[1.35] text-ui-text-sub">
+          {remaining}초 후 창 자동 닫힘
+        </p>
+      )}
 
       {/* 확인 — 486×75, 아래 여백 33. 처리 중이면 돌아가는 아이콘 */}
       <button
         type="button"
-        onClick={() => !p.loading && p.onConfirm()}
+        onClick={finish}
         className="absolute bottom-[33px] left-1/2 flex h-[75px] w-[486px] -translate-x-1/2 items-center justify-center rounded-[16px] bg-ui-primary text-[26px] font-bold leading-[1.4] text-white"
       >
         {p.loading ? (

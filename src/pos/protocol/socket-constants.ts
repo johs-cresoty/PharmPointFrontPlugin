@@ -16,6 +16,7 @@ export const SocketConstants = {
   TERMINAL_COMMAND_007: "007", // TRM → PAD : 장바구니 (가격표시기, cat-cart-display-spec.md). 응답 전문 없음(ACK 만)
   TERMINAL_COMMAND_008: "008", // TRM → PAD : 장바구니 비우기. 응답 전문 없음(ACK 만)
   TERMINAL_COMMAND_010: "010", // PAD → TRM : 취소
+  TERMINAL_COMMAND_011: "011", // TRM → PAD : 마케팅 수신 동의 요청 (marketing-consent-spec-v2-toss.md 2장). 응답 전문 없음(ACK 만)
   TERMINAL_COMMAND_999: "999", // TRM → PAD : 화면 미노출(팜포인트 화면 종료). 응답 전문 없음(ACK 만)
 
   // ── 캣포스(CAT) 수신 커맨드 (PC → PAD) ────────────

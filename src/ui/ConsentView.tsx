@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { canAgree, isAllChecked, type ConsentChecks, type ConsentKey } from "./consent-terms";
+import { canAgree, isAllChecked, needsAge14, type ConsentChecks, type ConsentKey } from "./consent-terms";
 
 // 약관 동의 화면 — 만 14세 확인 · 필수 1 · 선택 2 를 받는다.
 //
@@ -16,6 +16,9 @@ import { canAgree, isAllChecked, type ConsentChecks, type ConsentKey } from "./c
 // 항목은 제목 줄과 그 아래 내용 어디를 눌러도 체크·해제된다. [전문 보기 ›] 만 약관 전문을 연다.
 // Figma 의 오른쪽 위 X 는 [동의 안함] 과 같은 동작이라 두지 않는다.
 //
+// 서버에 저장된 동의를 보고 다시 받아야 할 항목만 띄운다(shown). 만 14세 확인은 필수 항목을 띄울 때만 보인다.
+// 일부 항목만 띄우는 화면은 Figma 에 없어, 전체 화면에서 빠지는 항목만 숨긴 모양이다.
+//
 // 이 컴포넌트는 그리기만 한다. 체크 상태 · 이동 · 회신은 부르는 쪽이 맡는다.
 
 export type ConsentViewProps = {
@@ -24,6 +27,8 @@ export type ConsentViewProps = {
   /** "○○약국" 자리에 들어갈 매장명. */
   storeName: string;
   checks: ConsentChecks;
+  /** 띄울 항목 (화면 순서). */
+  shown: readonly ConsentKey[];
   onToggleAll: () => void;
   onToggle: (key: keyof ConsentChecks) => void;
   /** 항목의 [전문 보기 ›]. */
@@ -31,6 +36,8 @@ export type ConsentViewProps = {
   onAgree: () => void;
   /** [동의 안함]. 같은 일을 하는 X 버튼은 두지 않는다. */
   onDecline: () => void;
+  /** [동의] 뒤 처리 중 (마케팅 동의 요청의 서버 저장). [동의] 에 돌아가는 아이콘을 띄우고 화면 조작을 막는다. */
+  loading?: boolean;
   /** 약관 전문 · 팝업 등 화면 위에 덮는 것. */
   children?: ReactNode;
 };
@@ -93,9 +100,22 @@ export function CheckBox({ checked }: { checked: boolean }) {
   );
 }
 
+/** 전체 동의 아래 안내 — 띄운 항목에 맞춘다. */
+function allDescription(shown: readonly ConsentKey[]): string {
+  const required = shown.filter((k) => k === "privacy").length;
+  const optional = shown.length - required;
+  const parts = [
+    needsAge14(shown) ? "만 14세 확인" : null,
+    required ? `필수 ${required}개` : null,
+    optional ? `선택 ${optional}개` : null,
+  ].filter(Boolean);
+  const tail = optional ? " 선택 항목은 개별 해제할 수 있습니다." : "";
+  return `${parts.join(", ")} 항목에 한 번에 동의합니다.${tail}`;
+}
+
 export default function ConsentView(p: ConsentViewProps) {
-  const all = isAllChecked(p.checks);
-  const agreeOn = canAgree(p.checks);
+  const all = isAllChecked(p.checks, p.shown);
+  const agreeOn = canAgree(p.checks, p.shown);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-white font-display">
@@ -123,12 +143,13 @@ export default function ConsentView(p: ConsentViewProps) {
           <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
             <span className="text-[16px] font-semibold leading-[25px] text-ui-text">전체 동의</span>
             <span className="text-[13px] font-normal leading-[17px] text-ui-text-sub">
-              만 14세 확인, 필수 1개, 선택 2개 항목에 한 번에 동의합니다. 선택 항목은 개별 해제할 수 있습니다.
+              {allDescription(p.shown)}
             </span>
           </span>
         </button>
 
-        {/* 만 14세 */}
+        {/* 만 14세 — 필수 항목을 띄울 때만 */}
+        {needsAge14(p.shown) && (
         <div className="border-b border-solid border-ui-surface-blue pb-[8px] pt-[12px]">
           <button
             type="button"
@@ -144,8 +165,9 @@ export default function ConsentView(p: ConsentViewProps) {
             </span>
           </button>
         </div>
+        )}
 
-        {items(p.storeName).map((it) => (
+        {items(p.storeName).filter((it) => p.shown.includes(it.key)).map((it) => (
           <ConsentItem
             key={it.key}
             item={it}
@@ -167,15 +189,30 @@ export default function ConsentView(p: ConsentViewProps) {
         </button>
         <button
           type="button"
-          onClick={() => agreeOn && p.onAgree()}
+          onClick={() => agreeOn && !p.loading && p.onAgree()}
           aria-disabled={!agreeOn}
           className={`absolute left-[193px] top-[11px] flex h-[59px] w-[317px] items-center justify-center rounded-[16px] text-[20px] font-bold leading-[1.4] text-white ${
-            agreeOn ? "bg-ui-primary" : "bg-ui-disabled"
+            agreeOn || p.loading ? "bg-ui-primary" : "bg-ui-disabled"
           }`}
         >
-          동의
+          {p.loading ? (
+            <img
+              role="status"
+              aria-label="처리 중"
+              src="/icon_loading.svg"
+              alt=""
+              width={35}
+              height={35}
+              className="size-[35px] animate-spin"
+            />
+          ) : (
+            "동의"
+          )}
         </button>
       </div>
+
+      {/* 처리 중에는 체크 · 전문 보기 · [동의 안함] 을 막는다 */}
+      {p.loading && <div className="absolute inset-0" aria-hidden="true" />}
 
       {p.children}
     </div>

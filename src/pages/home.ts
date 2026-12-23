@@ -10,9 +10,18 @@ import { setConfig as setAppSessionConfig } from "../features/app-session/app-se
 import { getPointBalance } from "../features/point-inquiry/point-inquiry.service";
 import { SocketGateway } from "../pos/socket-gateway";
 import { navigate, onCleanup } from "../router";
-import { showResult } from "../ui/show-result";
-import { showPhoneInput } from "../ui/phone-input";
-import { CONSENT_SUBTITLE, MEMBER_CHECK_CAPTION, PHONE_RELAY_CAPTION } from "../ui/consent-terms";
+import { isUnreachable, showPhoneInput } from "../ui/phone-input";
+import { CONSENT_SUBTITLE, EMPTY_CHECKS, MEMBER_CHECK_CAPTION, PHONE_RELAY_CAPTION, ymdDashed } from "../ui/consent-terms";
+import { marketingAckData, type MarketingRequest } from "../pos/protocol/marketing-consent";
+import {
+  classifySaveError,
+  saveTermsConsent,
+  type ConsentState,
+  type SaveOutcome,
+} from "../features/terms-consent/terms-consent.service";
+import { planConsent } from "../features/terms-consent/consent-plan";
+import { reportCaughtError } from "../monitoring/sentry";
+import { log } from "../utils/log";
 import { checkMember } from "./member-check";
 import { hideScreen } from "../ui/stage";
 import { showIdle } from "../ui/idle";
@@ -34,6 +43,19 @@ let idleLookupEnabled: boolean | null = null;
 
 // 무동작 타임아웃(설정값 "미동작 시 대기 시간") — 입력/약관 화면이 각자 센다. renderHome 진입 시 갱신.
 let inactivityDuration = 30;
+
+// 캣포스 마케팅 동의 요청 — main.ts 가 화면 전환 직전에 넣고 renderHome 이 꺼내 쓴다.
+// 번호 · 고객코드가 담겨 있어 sessionStorage 가 아니라 메모리로만 넘긴다.
+let pendingMarketingRequest: MarketingRequest | null = null;
+
+/** 마케팅 동의 요청을 넘긴다 (다른 요청이면 null). */
+export function setMarketingRequest(request: MarketingRequest | null): void {
+  pendingMarketingRequest = request;
+}
+
+// 마케팅 동의 흐름 번호. 대기화면 복귀 · 다른 화면 · 새 요청마다 바뀐다.
+// 서버 저장을 기다리는 사이 캣포스 취소(CANCEL) 등으로 화면이 바뀌었으면 늦게 끝난 저장의 회신을 보내지 않는다.
+let marketingFlowSeq = 0;
 
 // ─── 대기화면 렌더 ─────────────────────────
 
@@ -57,6 +79,7 @@ function drawIdle(): void {
 }
 
 async function renderIdle(): Promise<void> {
+  marketingFlowSeq++;
   hideScreen();    // 입력 · 결과 화면이 떠 있었다면 내린다 (새 화면으로 다시 띄운다)
   lockAdmin();     // 대기화면으로 돌아오면 관리자 진입 권한을 회수한다
   idleActive = true;
@@ -153,38 +176,118 @@ function renderCustomerLookup(): void {
   });
 }
 
-// ─── CAT_MARKETING_CONSENT (연락처 마케팅 동의 요청) ─
-// 번호 입력 → 약관 동의 [동의] 에서 입력 번호 + 항목별 동의 여부를 캣포스로 전송
-// → 동의 처리 완료 [확인] → 결과 화면("입력 완료")
-// 회신한 뒤(동의 처리 완료 화면)의 시간 초과는 FAIL 없이 대기화면으로 — 캣포스가 결과를 두 번 받지 않게.
+// ─── 마케팅 수신 동의 요청 (marketing-consent-spec-v2-toss.md) ─
+// 캣포스 MARKETING_CONSENT_REQ { phone, customerCode }
+//   약관 동의 [동의] → 서버 저장 → 성공: ACK 회신 → 동의 처리 완료 → [확인] 대기화면 (입력 완료 결과 화면 없음)
+//                                → 실패 · 응답 시간 초과: FAIL(SAVE_FAILED · SERVER_TIMEOUT) → 대기화면
+//   서버 요청 전 종료([동의 안함] · 닫기(X) · 입력 시간 초과) → FAIL(CANCEL) → 대기화면
+//   선택 항목만 띄웠을 때의 [동의 안함] 은 띄운 항목을 모두 거부로 저장 → ACK → 동의 처리 완료 (선택 동의 목록 없음)
+//   phone 이 "0100" 으로 시작하면 번호 입력부터 (명세 3.5.1). 이때 [동의 안함] 은 번호 입력으로 돌아간다.
+//   캣포스 취소(CANCEL) → 대기화면, 응답 없음 (main.ts onCatDisconnect). 저장 중이었어도 회신하지 않는다.
+// 단말기 011 — 번호 입력부터. 서버 저장은 하고 단말기로는 아무것도 보내지 않는다.
+// 한 요청에 회신은 ACK · FAIL 중 1건이다.
+//
+// 약관 동의 화면 전에 회원 조회 · 약관 동의 조회로 다시 받아야 할 항목만 띄운다 (consent-plan.ts).
+// 이미 모두 동의했으면 약관 동의 없이 동의 처리 완료 — 저장된 선택 동의 항목과 저장된 동의일 중 가장 최근 날짜
+// (캣포스 요청이면 저장된 동의로 ACK).
 
-function renderMarketingConsent(): void {
+type MarketingSource =
+  | { from: "cat"; request: MarketingRequest }
+  | { from: "terminal" };
+
+const SAVE_OUTCOME_LABEL: Record<SaveOutcome, string> = {
+  saved:   "저장 성공",
+  failed:  "저장 실패",
+  timeout: "응답 시간 초과(저장 여부 모름)",
+};
+
+function renderMarketingConsent(src: MarketingSource): void {
   idleActive = false;
+  const seq = ++marketingFlowSeq;
+  const cat = src.from === "cat" ? src.request : null;
+  // 요청의 번호로 약관 동의부터 시작하는지 (0100 예외 · 단말기는 번호 입력부터)
+  const preset = cat?.kind === "consent" ? cat.phone : null;
   let replied = false;
+
+  // 캣포스 요청에만 회신한다. 한 번만.
+  const reply = (send: () => Promise<void>): void => {
+    if (!cat || replied) return;
+    replied = true;
+    void send();
+  };
+  // 서버 요청 전 종료 — FAIL(CANCEL) 후 대기화면. 이미 회신했으면(ACK 뒤 완료 화면) 대기화면만.
+  const cancel = (): void => {
+    reply(() => SocketGateway.sendCATMarketingFail("CANCEL"));
+    void renderIdle();
+  };
+
+  // 저장에 쓸 고객코드 — 띄울 항목을 정할 때 함께 정한다 (consent-plan).
+  let consentCode: string | undefined;
+  // 이미 모두 동의했을 때 회신에 쓸 저장된 동의.
+  let skippedState: ConsentState = {};
 
   showPhoneInput({
     header: { kind: "title", text: "휴대폰 번호를 입력하세요" },
     consentSubtitle: CONSENT_SUBTITLE.marketing,
+    consentDone: true,
     inactivitySec: inactivityDuration,
-    onAgree: (phone, consent) => {
-      if (replied) return;
-      replied = true;
-      void SocketGateway.sendCATMarketingConsent(phone, {
-        privacyRequired: consent.privacy,
-        pharmacyAd: consent.pharmacyAd,
-        cresotyAd: consent.cresotyAd,
+    startAtConsent: preset !== null,
+    initialPhone: preset ?? undefined,
+    onDecline: preset !== null ? cancel : undefined,
+    prepareConsent: async (phone) => {
+      // 요청의 번호로 시작한 캣포스 요청만 요청의 고객코드를 쓴다 (0100 예외는 번호를 새로 받았으므로 회원 조회로).
+      const plan = await planConsent({
+        phone,
+        requestCustomerCode: cat?.kind === "consent" ? cat.customerCode : undefined,
       });
+      consentCode = plan.customerCode;
+      if (plan.shown.length === 0) skippedState = plan.state ?? {};
+      return plan.shown;
     },
+    // 이미 모두 동의 — 저장 없이 동의 처리 완료 화면 (저장된 동의). 캣포스 요청이면 저장된 동의로 ACK.
+    onConsentSkipped: async (phone) => {
+      if (seq !== marketingFlowSeq) return { next: "stop" };
+      log.status(`[팜포인트·마케팅 동의] 이미 모두 동의 — 저장 없이 완료${cat ? "" : " (단말기 요청 — 회신 없음)"}`);
+      if (cat) reply(() => SocketGateway.sendCATMarketingConsent(marketingAckData(phone, cat.customerCode, skippedState)));
+      const latest = Object.values(skippedState).map((r) => r?.consentDate ?? "").filter(Boolean).sort().pop() ?? "";
+      return {
+        next: "continue",
+        consentDate: ymdDashed(latest) ?? undefined,
+        checks: { ...EMPTY_CHECKS, pharmacyAd: !!skippedState.pharmacyAd?.agreed, cresotyAd: !!skippedState.cresotyAd?.agreed },
+      };
+    },
+    onAgree: async (phone, checks, shown) => {
+      let outcome: SaveOutcome = "saved";
+      let saved: ConsentState | null = null;
+      try {
+        saved = await saveTermsConsent({ phone, customerCode: consentCode }, shown, checks);
+      } catch (e) {
+        outcome = classifySaveError(e);
+        console.error("[Home] 마케팅 동의 저장 실패:", e);
+        // 서버에 닿지 못한 경우(약국 네트워크)는 올리지 않는다 — 건수만 쌓인다.
+        if (outcome === "failed" && !isUnreachable(e)) reportCaughtError("마케팅 동의 · 서버 저장", e);
+      }
+      if (seq !== marketingFlowSeq) {
+        log.status(`[팜포인트·마케팅 동의] ${SAVE_OUTCOME_LABEL[outcome]} — 그 사이 화면이 바뀌어(취소 등) 회신 안 함`);
+        return { next: "stop" };
+      }
+      log.status(`[팜포인트·마케팅 동의] ${SAVE_OUTCOME_LABEL[outcome]}${cat ? "" : " (단말기 요청 — 회신 없음)"}`);
+      if (saved) {
+        if (cat) reply(() => SocketGateway.sendCATMarketingConsent(marketingAckData(phone, cat.customerCode, saved)));
+        // 의사표시일 — 서버가 기록한 날짜 (이번에 저장한 항목은 모두 같은 날).
+        return { next: "continue", consentDate: ymdDashed(saved[shown[0]]?.consentDate ?? "") ?? undefined };
+      }
+      reply(() => SocketGateway.sendCATMarketingFail(outcome === "timeout" ? "SERVER_TIMEOUT" : "SAVE_FAILED"));
+      void renderIdle();
+      return { next: "stop" };
+    },
+    // 동의 처리 완료 [확인] → 대기화면 (회신은 이미 했다).
     onSubmit: async () => {
-      // 대기화면 직행 대신 결과 화면("입력 완료 / 감사합니다") 표시 후 복귀
-      void showResult({ mode: "MARKETING_DONE", onDone: () => { void renderIdle(); } });
+      void renderIdle();
       return "done";
     },
-    onClose: cancelToIdle,
-    onTimeout: () => {
-      if (replied) void renderIdle();
-      else cancelToIdle();
-    },
+    onClose: cancel,
+    onTimeout: cancel,
   });
 }
 
@@ -216,7 +319,13 @@ export async function renderHome(): Promise<void> {
 
   if (mode === "CAT_REQUEST_NUM")            renderPhoneInput();
   else if (mode === "CAT_REQUEST_CUSTOMER")  renderCustomerLookup();
-  else if (mode === "CAT_MARKETING_CONSENT") renderMarketingConsent();
+  else if (mode === "CAT_MARKETING_CONSENT") {
+    const request = pendingMarketingRequest;
+    pendingMarketingRequest = null;
+    if (request) renderMarketingConsent({ from: "cat", request });
+    else void renderIdle();
+  }
+  else if (mode === "TERMINAL_MARKETING_CONSENT") renderMarketingConsent({ from: "terminal" });
   else                                        void renderIdle();
 
   // 관리자 설정 화면에서 돌아오면 webview 가 살아있어 render 가 다시 안 돈다.
@@ -231,6 +340,8 @@ export async function renderHome(): Promise<void> {
   onCleanup(() => {
     // 다른 경로로 떠났다 — 늦게 끝난 syncIdleConfig 가 대기화면을 다시 띄우지 않게.
     idleActive = false;
+    // 늦게 끝난 마케팅 동의 저장이 회신 · 화면 전환을 하지 않게.
+    marketingFlowSeq++;
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("pageshow", onPageShow);
     hideScreen();

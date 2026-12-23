@@ -30,6 +30,7 @@ import type {
 } from "../../pos/socket-gateway";
 import type { BarcodeDisplayData } from "../../pos/protocol/terminal-codec";
 import { parseCartData, type CartData } from "../../pos/cart-types";
+import { describeInvalidRequest, parseMarketingRequest, type MarketingRequest } from "../../pos/protocol/marketing-consent";
 
 // ─── 화면 라우팅 콜백 타입 ───────────────────
 
@@ -52,9 +53,12 @@ export type NavigateUsePointArgs = {
   isMinPointEnabled: boolean;
 };
 
-export type NavigateCatRequestArgs = {
-  mode: "CAT_REQUEST_NUM" | "CAT_REQUEST_CUSTOMER" | "CAT_MARKETING_CONSENT";
-};
+export type NavigateCatRequestArgs =
+  | { mode: "CAT_REQUEST_NUM" | "CAT_REQUEST_CUSTOMER" }
+  /** 캣포스 MARKETING_CONSENT_REQ — 검사를 통과한 요청 (phone · customerCode). */
+  | { mode: "CAT_MARKETING_CONSENT"; request: MarketingRequest }
+  /** 단말기 011 — 번호 없음, 응답 없음. */
+  | { mode: "TERMINAL_MARKETING_CONSENT" };
 
 export type AppSessionHandlers = {
   onNavigateToSavePoint?:  (args: NavigateSavePointArgs) => void;
@@ -174,6 +178,11 @@ export function start(handlers: AppSessionHandlers = {}): void {
   });
 
   // 999 — 화면 미노출 요청. 응답 전문은 없다(게이트웨이 자동 ACK 로 끝).
+  // 011 — 마케팅 수신 동의 요청. 휴대폰 번호 입력부터. 응답 전문은 없다(게이트웨이 자동 ACK 로 끝).
+  reg(E.TerminalMarketingConsent, () => {
+    handlers.onNavigateToCatRequest?.({ mode: "TERMINAL_MARKETING_CONSENT" });
+  });
+
   reg(E.TerminalHideScreen, () => {
     handlers.onTerminalHideScreen?.();
   });
@@ -204,8 +213,16 @@ export function start(handlers: AppSessionHandlers = {}): void {
     handlers.onNavigateToCatRequest?.({ mode: "CAT_REQUEST_CUSTOMER" });
   });
 
-  reg(E.CatMarketingConsent, () => {
-    handlers.onNavigateToCatRequest?.({ mode: "CAT_MARKETING_CONSENT" });
+  // phone · customerCode 가 명세에 맞지 않는 요청은 화면 없이 FAIL(CANCEL) — 캣포스가 응답을 기다리며 멈추지 않게.
+  reg(E.CatMarketingConsent, (payload) => {
+    const { data } = payload as CatEventPayload;
+    const request = parseMarketingRequest(data);
+    if (!request) {
+      log.status(`[팜포인트·마케팅 동의] 화면 안 띄움 — 요청 형식 오류(${describeInvalidRequest(data)}) → 취소 회신 · 확인 필요: 캣포스`);
+      void SocketGateway.sendCATMarketingFail("CANCEL");
+      return;
+    }
+    handlers.onNavigateToCatRequest?.({ mode: "CAT_MARKETING_CONSENT", request });
   });
 
   reg(E.CatDisconnect, () => {

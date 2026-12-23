@@ -7,6 +7,7 @@
  * 송신 포맷: {"command":"<CMD_ACK>","data":{...}}
  */
 import { SocketConstants as C } from "./socket-constants";
+import { MARKETING_FAIL, type MarketingFailCode } from "./marketing-consent";
 
 export type CatposMessage = {
   command: string;
@@ -80,23 +81,14 @@ export function ackUsePointWithCustomer(usePoint: string | number): string {
 }
 
 /**
- * 약관 동의 화면의 항목별 동의 여부 (만 14세 확인은 보내지 않는다). 네이버 marketing-codec 과 같다.
- *   privacyRequired  [필수] 약국 서비스 개인정보 수집·이용 (v2.5 부터 복약안내 문자 포함)
- *   pharmacyAd       [선택] 광고성 정보 수신 — 혜택 안내 문자 (약국)
- *   cresotyAd        [선택] 광고성 정보 수신 — 제휴 혜택 문자 (크레소티)
+ * MARKETING_CONSENT_ACK : { phone, customerCode, 항목별 동의 여부 · 날짜 · 약관 버전 } — 서버 저장 성공.
+ * data 는 marketing-consent.ts 의 marketingAckData 로 만든다.
  */
-export type MarketingConsentResult = {
-  privacyRequired: boolean;
-  pharmacyAd: boolean;
-  cresotyAd: boolean;
-};
+export function ackMarketingConsent(data: Record<string, unknown>): string {
+  return makeJson(C.CATPOS_MARKETING_CONSENT_ACK, data);
+}
 
-/** MARKETING_CONSENT_ACK : { phone, privacyRequired, pharmacyAd, cresotyAd } — 입력 번호 + 항목별 동의 여부 */
-export function ackMarketingConsent(phone: string, consent: MarketingConsentResult): string {
-  return makeJson(C.CATPOS_MARKETING_CONSENT_ACK, {
-    phone,
-    privacyRequired: consent.privacyRequired,
-    pharmacyAd: consent.pharmacyAd,
-    cresotyAd: consent.cresotyAd,
-  });
+/** FAIL : { code, message } — 마케팅 동의 요청의 실패 회신 (다른 요청의 FAIL 은 message 만). */
+export function failMarketingConsent(code: MarketingFailCode): string {
+  return makeJson(C.CATPOS_FAIL, { ...MARKETING_FAIL[code] });
 }

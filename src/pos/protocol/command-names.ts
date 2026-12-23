@@ -41,6 +41,7 @@ const TERMINAL_NAMES: Record<string, string> = {
   [C.TERMINAL_COMMAND_007]: "장바구니",
   [C.TERMINAL_COMMAND_008]: "장바구니 비우기",
   [C.TERMINAL_COMMAND_010]: "진행 취소",
+  [C.TERMINAL_COMMAND_011]: "마케팅 동의 요청",
   [C.TERMINAL_COMMAND_999]: "화면 닫기 요청",
 };
 

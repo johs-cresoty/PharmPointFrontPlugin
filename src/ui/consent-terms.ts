@@ -28,20 +28,45 @@ export const EMPTY_CHECKS: ConsentChecks = {
   cresotyAd: false,
 };
 
-/** 모두 체크됐는지 (전체 동의 표시). */
-export function isAllChecked(c: ConsentChecks): boolean {
-  return c.age14 && c.privacy && c.pharmacyAd && c.cresotyAd;
+/** 동의 항목 전체 (화면 순서). */
+export const ALL_CONSENT_KEYS: readonly ConsentKey[] = ["privacy", "pharmacyAd", "cresotyAd"];
+
+/**
+ * 만 14세 확인을 받는지 — 필수 항목(privacy)을 띄울 때만.
+ * 약관 동의 화면은 서버에 저장된 동의를 보고 다시 받아야 할 항목만 띄운다(shown).
+ */
+export function needsAge14(shown: readonly ConsentKey[]): boolean {
+  return shown.includes("privacy");
 }
 
-/** [동의] 를 누를 수 있는지 — 만 14세 확인과 필수 항목. */
-export function canAgree(c: ConsentChecks): boolean {
-  return c.age14 && c.privacy;
+/** 화면에 띄운 항목(과 만 14세 확인)이 모두 체크됐는지 (전체 동의 표시). */
+export function isAllChecked(c: ConsentChecks, shown: readonly ConsentKey[] = ALL_CONSENT_KEYS): boolean {
+  return (!needsAge14(shown) || c.age14) && shown.every((k) => c[k]);
+}
+
+/**
+ * [동의] 를 누를 수 있는지.
+ * 필수 항목을 띄웠으면 만 14세 확인과 필수가 체크돼야 한다.
+ * 선택 항목만 띄웠으면 언제든 누를 수 있다 (체크하지 않은 항목은 거부로 저장).
+ */
+export function canAgree(c: ConsentChecks, shown: readonly ConsentKey[] = ALL_CONSENT_KEYS): boolean {
+  return !needsAge14(shown) || (c.age14 && c.privacy);
+}
+
+/** 서버 날짜 yyyyMMdd → 화면 날짜 YYYY-MM-DD. 형식이 다르면 null. */
+export function ymdDashed(ymd: string): string | null {
+  return /^\d{8}$/.test(ymd) ? `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}` : null;
 }
 
 /** 오늘 날짜 YYYY-MM-DD (단말 현지 시각) — 동의 처리 완료 화면의 의사표시일. */
 export function todayYmd(now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** 날짜 yyyyMMdd (단말 현지 시각) — 마케팅 동의 요청 응답의 동의 날짜(`…Date`). */
+export function ymdCompact(now: Date = new Date()): string {
+  return todayYmd(now).replace(/-/g, "");
 }
 
 /** 약관 동의 화면 제목 아래 안내 — 흐름마다 다르다. */
@@ -88,7 +113,10 @@ export type TermsDoc = {
   sections: TermsSection[];
 };
 
-export const TERMS_VERSION = "버전 2.5";
+/** 약관 버전 번호 — 약관 전문에 표기된 번호. 마케팅 동의 요청 응답의 `…Version` 값으로도 보낸다. */
+export const TERMS_VERSION_NO = "2.5";
+
+export const TERMS_VERSION = `버전 ${TERMS_VERSION_NO}`;
 
 const STORE_PLACEHOLDER = "[약국명]";
 

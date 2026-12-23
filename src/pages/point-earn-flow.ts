@@ -4,7 +4,9 @@
  * 흐름:
  *   1) sessionStorage 컨텍스트 로드 (source / transactionData)
  *   2) estimate 병렬 시작 (badge 표시용)
- *   3) 사용자 휴대폰 번호 입력 → commitWithFallback → Result 로 이동
+ *   3) 사용자 휴대폰 번호 입력 → (회원 조회 · 약관 동의 조회로 다시 받을 항목만 약관 동의)
+ *      → commitWithFallback → (약관 동의를 받았으면 적립 응답의 고객코드로 동의 저장) → Result 로 이동
+ *      이미 모두 동의했으면 번호 입력 [확인] → 바로 적립.
  *
  * 번호 입력 화면은 새 디자인(Figma 04-3, src/ui/phone-input). 결제금액 + 적립예상 배지.
  */
@@ -16,7 +18,10 @@ import type { EstimateResult } from "../features/point-transaction/point-transac
 import { navigate, onCleanup } from "../router";
 import { getInactivityTimeoutSeconds } from "../features/app-config/app-config.service";
 import { showPhoneInput, type PhoneSubmitOutcome } from "../ui/phone-input";
-import { CONSENT_SUBTITLE } from "../ui/consent-terms";
+import { CONSENT_SUBTITLE, todayYmd, ymdDashed, type ConsentChecks, type ConsentKey } from "../ui/consent-terms";
+import type { EarnConsentSummary } from "../ui/ResultScreen";
+import { planConsent } from "../features/terms-consent/consent-plan";
+import { saveTermsConsent } from "../features/terms-consent/terms-consent.service";
 import { hideScreen } from "../ui/stage";
 import { log } from "../utils/log";
 import { maskPhone } from "../utils/pii-mask";
@@ -102,7 +107,9 @@ export async function renderPointEarnFlow(): Promise<void> {
     consentSubtitle: CONSENT_SUBTITLE.earn,
     earn: true,
     inactivitySec,
-    onSubmit: (phone) => submitEarn(ctx, phone, estimatePromise),
+    // 다시 받을 항목만 띄운다. 회원 조회의 고객코드는 쓰지 않는다 — 저장은 적립 응답의 고객코드로 한다.
+    prepareConsent: async (phone) => (await planConsent({ phone })).shown,
+    onSubmit: (phone, checks, shown) => submitEarn(ctx, phone, estimatePromise, { checks, shown }),
     onClose: () => abortEarn("고객이 뒤로가기"),
     onTimeout: () => abortEarn(`고객이 ${inactivitySec}초간 조작 없음`),
   });
@@ -132,6 +139,7 @@ async function submitEarn(
   ctx: EarnContext,
   phone: string,
   estimatePromise: Promise<EstimateResult>,
+  consent: { checks: ConsentChecks; shown: ConsentKey[] },
 ): Promise<PhoneSubmitOutcome> {
 
   const td = ctx.transactionData;
@@ -178,7 +186,54 @@ async function submitEarn(
     `${earnPoint.toLocaleString()}P 적립 · 잔액 ${balancePoint.toLocaleString()}P`,
   );
 
+  // 약관 동의를 받았으면 적립 응답의 고객코드로 저장한다 (미등록 번호는 적립 때 임시 고객으로 등록된다).
+  // 동의한 항목이 있으면 저장을 기다려, 저장됐을 때만 적립 완료에 동의 결과를 함께 보인다(08-7).
+  const saved = consent.shown.length ? await saveEarnConsent(phone, result.data.customerCode, consent) : null;
+
   clearContext();
-  goEarnSuccess({ earnPoint, storeName, balancePoint, customerName });
+  goEarnSuccess({
+    earnPoint, storeName, balancePoint, customerName,
+    ...(saved ? { consent: { storeName, ...saved } } : {}),
+  });
   return "done";
+}
+
+/**
+ * 적립 뒤 약관 동의 저장. 반환값은 적립 완료 화면(08-7)에 보일 동의 결과 — null 이면 기존 적립 완료 화면.
+ *   동의한 항목이 있음 → 저장을 기다린다. 성공하면 동의 결과, 실패하면 null
+ *   동의한 항목이 없음([동의 안함] — 모두 거부) → 저장을 기다리지 않는다. null
+ * 저장 실패는 기록만 남긴다 (동의 기록이 없으니 다음 방문 때 다시 받는다).
+ */
+async function saveEarnConsent(
+  phone: string,
+  customerCode: string,
+  consent: { checks: ConsentChecks; shown: ConsentKey[] },
+): Promise<Omit<EarnConsentSummary, "storeName"> | null> {
+  const codeLabel = customerCode ? "있음" : "없음";
+  const save = () => saveTermsConsent({ phone, customerCode: customerCode || undefined }, consent.shown, consent.checks);
+  const onFail = (e: unknown) => {
+    console.error("[earn-flow] 적립 후 동의 저장 실패:", e);
+    log.status(`[팜포인트·약관동의] 적립 후 동의 저장 실패 — 고객코드 ${codeLabel}: ${(e as Error).message}`);
+  };
+
+  const agreed = consent.shown.filter((k) => consent.checks[k]);
+  if (agreed.length === 0) {
+    save()
+      .then(() => log.status(`[팜포인트·약관동의] 적립 후 동의 저장 성공 — 모두 거부 · 고객코드 ${codeLabel}`))
+      .catch(onFail);
+    return null;
+  }
+  try {
+    const saved = await save();
+    log.status(`[팜포인트·약관동의] 적립 후 동의 저장 성공 — 고객코드 ${codeLabel}`);
+    return {
+      // 선택 동의 건수 — 이번에 동의한 선택 항목(약국 광고 · 크레소티 광고).
+      optionalCount: agreed.filter((k) => k !== "privacy").length,
+      // 의사표시일 — 서버가 기록한 날짜 (이번에 저장한 항목은 모두 같은 날).
+      date: ymdDashed(saved[agreed[0]]?.consentDate ?? "") ?? todayYmd(),
+    };
+  } catch (e) {
+    onFail(e);
+    return null;
+  }
 }

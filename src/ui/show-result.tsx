@@ -14,7 +14,8 @@ export type ShowResultArgs = Omit<ResultScreenProps, "seconds" | "onDone"> & {
   onDone: () => void;
 };
 
-async function resultSeconds(): Promise<number> {
+/** 결과 화면 대기 시간(초). 동의 처리 완료 화면의 자동 닫힘도 이 값을 쓴다. */
+export async function resultSeconds(): Promise<number> {
   try {
     return Math.round((await getResultTimeoutMs()) / 1000);
   } catch (e) {

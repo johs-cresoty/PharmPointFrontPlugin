@@ -16,6 +16,7 @@
 import { SocketConstants as C } from "./protocol/socket-constants";
 import { SocketEvent, type SocketEventType } from "./socket-events";
 import * as CatposCodec from "./protocol/catpos-codec";
+import type { MarketingFailCode } from "./protocol/marketing-consent";
 import * as TerminalCodec from "./protocol/terminal-codec";
 import { createCartAssembler, parseCartPage } from "./terminal-cart";
 import type { CartData } from "./cart-types";
@@ -116,6 +117,7 @@ function mapTerminalCommandToEvent(cmd: string): SocketEventType | null {
     case C.TERMINAL_COMMAND_002: return SocketEvent.TerminalEarnPointComplex;
     case C.TERMINAL_COMMAND_003: return SocketEvent.TerminalUsePoint;
     case C.TERMINAL_COMMAND_005: return SocketEvent.TerminalBarcodeDisplay;
+    case C.TERMINAL_COMMAND_011: return SocketEvent.TerminalMarketingConsent;
     case C.TERMINAL_COMMAND_999: return SocketEvent.TerminalHideScreen;
     default: return null;
   }
@@ -411,8 +413,13 @@ function create() {
   function sendCATUsePointWithCustomerResult(usePoint: string | number): Promise<void> {
     return sendCAT(CatposCodec.ackUsePointWithCustomer(usePoint));
   }
-  function sendCATMarketingConsent(phone: string, consent: CatposCodec.MarketingConsentResult): Promise<void> {
-    return sendCAT(CatposCodec.ackMarketingConsent(phone, consent));
+/** MARKETING_CONSENT_ACK — 서버 저장 성공. data 는 marketingAckData 로 만든다. */
+  function sendCATMarketingConsent(data: Record<string, unknown>): Promise<void> {
+    return sendCAT(CatposCodec.ackMarketingConsent(data));
+  }
+  /** 마케팅 동의 요청의 FAIL { code, message }. */
+  function sendCATMarketingFail(code: MarketingFailCode): Promise<void> {
+    return sendCAT(CatposCodec.failMarketingConsent(code));
   }
 
   // ── 단말기(TRM) 응답 송신 ───────────────────
@@ -447,7 +454,7 @@ function create() {
     start, stop, on,
     // CAT
     sendCATOk, sendCATPhoneNumber, sendCATCustomerInfo, sendCATFail,
-    sendCATUsePointResult, sendCATUsePointWithCustomerResult, sendCATMarketingConsent,
+    sendCATUsePointResult, sendCATUsePointWithCustomerResult, sendCATMarketingConsent, sendCATMarketingFail,
     // TRM
     sendTerminalUsePoint, sendTerminalInit, sendTerminalBarcodeAck,
     // CAT session 상태 (read-only)

@@ -13,7 +13,7 @@ import { start as startAppSession, setConfig as setAppConfig, stop as stopAppSes
 import { getPointUseConfig } from "./features/app-config/app-config.service";
 import { getCurrentPath, navigate, register, start as startRouter } from "./router";
 
-import { renderHome, isIdleActive } from "./pages/home";
+import { renderHome, isIdleActive, setMarketingRequest } from "./pages/home";
 import { renderMemberSearch } from "./pages/member-search";
 import { renderPointEarnFlow, isTerminalEarnContext, clearEarnContext } from "./pages/point-earn-flow";
 import { renderPointUseFlow, isTerminalUseContext, clearUseContext } from "./pages/point-use-flow";
@@ -158,6 +158,8 @@ async function bootstrap(): Promise<void> {
     },
     onNavigateToCatRequest: (args) => {
       // Home 뷰가 이 sessionStorage 를 읽어 phone/customer 입력 서브뷰로 전환.
+      // 마케팅 동의 요청의 번호 · 고객코드는 저장소에 남기지 않고 메모리로만 넘긴다.
+      setMarketingRequest(args.mode === "CAT_MARKETING_CONSENT" ? args.request : null);
       sessionStorage.setItem("pharm_cat_request_mode", args.mode);
       navigate("/");
       log.status(`[팜포인트] 번호 입력 화면 띄움 — ${args.mode}`);

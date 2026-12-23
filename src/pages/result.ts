@@ -11,6 +11,7 @@
 import { readContext, type ResultCtxData } from "../features/result-page/result-navigator";
 import { navigate } from "../router";
 import { showResult } from "../ui/show-result";
+import type { EarnConsentSummary } from "../ui/ResultScreen";
 
 const num = (v: unknown, fallback = 0): number =>
   Number.isFinite(v) ? (v as number) : parseInt(String(v ?? ""), 10) || fallback;
@@ -32,6 +33,7 @@ export function renderResult(): void {
         earnPoint:    num(d.earnPoint),
         balancePoint: num(d.balancePoint),
         customerName: str(d.customerName) || undefined,
+        consent:      readEarnConsent(d.consent),
         onDone: goHome,
       });
       return;
@@ -65,6 +67,14 @@ export function renderResult(): void {
       console.warn("[Result] 알 수 없는 type:", ctx.type);
       goHome();
   }
+}
+
+/** 적립 완료 08-7 의 동의 결과. 형식이 맞지 않으면 기존 적립 완료 화면(undefined). */
+function readEarnConsent(v: unknown): EarnConsentSummary | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const c = v as Record<string, unknown>;
+  if (typeof c.storeName !== "string" || typeof c.date !== "string" || !Number.isFinite(c.optionalCount)) return undefined;
+  return { storeName: c.storeName, optionalCount: c.optionalCount as number, date: c.date };
 }
 
 /** 조회 성공만 온다 — 실패(미가입 · 오류)는 번호 입력 화면이 그 자리에서 알린다. */

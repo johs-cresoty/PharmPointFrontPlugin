@@ -6,6 +6,7 @@
  * flow 는 반드시 ResultNavigator 를 통해 결과 화면을 표시.
  */
 import { navigate } from "../../router";
+import type { EarnConsentSummary } from "../../ui/ResultScreen";
 
 const CTX_KEY      = "pharm_result_ctx";
 const RESULT_PATH  = "/result";
@@ -30,10 +31,15 @@ function commit(ctx: ResultCtx): void {
 export function goEarnSuccess(args: {
   earnPoint: number; storeName: string; balancePoint: number;
   customerName?: string; onTimeoutHref?: string;
+  /** 이번 적립에서 동의하고 저장까지 끝났으면 동의 결과 (적립 완료 08-7). 없으면 기존 적립 완료 화면. */
+  consent?: EarnConsentSummary;
 }): void {
   commit({
     type: "earn",
-    data: { earnPoint: args.earnPoint, storeName: args.storeName, balancePoint: args.balancePoint, customerName: args.customerName },
+    data: {
+      earnPoint: args.earnPoint, storeName: args.storeName, balancePoint: args.balancePoint, customerName: args.customerName,
+      consent: args.consent,
+    },
     onTimeoutHref: args.onTimeoutHref ?? DEFAULT_HOME,
   });
 }
