@@ -17,7 +17,7 @@
 import { SocketConfig as cfg } from "../socket-config";
 import { SocketConstants as C } from "../protocol/socket-constants";
 import { StorageKeys } from "../../shared/constants/storage-keys";
-import { findPiiByteRanges } from "../../utils/pii-mask";
+import { findPiiByteRanges, maskPiiText } from "../../utils/pii-mask";
 import { log } from "../../utils/log";
 import { noteTerminalRx, setLinkStatus } from "../../monitoring/link-status";
 
@@ -68,6 +68,13 @@ export function toHexMasked(bytes: Uint8Array): string {
   ).join(" ");
 }
 
+/** 두 수신 chunk 가 바이트까지 같은지. */
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 function isDigit(b: number): boolean {
   return b >= 0x30 && b <= 0x39;
 }
@@ -86,19 +93,75 @@ function isDigit(b: number): boolean {
 const LINK_ALIVE_LOG_MS = 60_000;
 
 /**
- * 같은 줄이 반복되면 접어서 횟수로만 알리는 로거.
- * 반복이 끝나 다른 줄이 나올 때 "N회 반복" 을 먼저 흘리고 새 줄을 찍는다.
+ * 수신 콜백이 약속한 모양({ data: 바이트 })이 아닐 때, 받은 값을 그대로 풀어 적는다.
+ * 바이트 배열은 hex, 글자는 그대로 (휴대폰 번호로 보이는 구간만 가림).
  */
-function createFoldedLogger(): (line: string) => void {
+function describeRaw(v: unknown, depth = 0): string {
+  if (v === null || v === undefined) return String(v);
+  if (v instanceof Uint8Array || v instanceof ArrayBuffer || Array.isArray(v)) {
+    const arr = Array.from(v instanceof ArrayBuffer ? new Uint8Array(v) : (v as ArrayLike<unknown>));
+    if (arr.every((x) => typeof x === "number" && x >= 0 && x <= 255)) {
+      return `bytes(${arr.length}) ${toHexMasked(Uint8Array.from(arr as number[]))}`;
+    }
+    return `array(${arr.length}) [${arr.map((x) => describeRaw(x, depth + 1)).join(", ")}]`;
+  }
+  if (typeof v === "string") return `"${maskPiiText(v)}"`;
+  if (typeof v === "object" && depth < 2) {
+    return `{ ${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}: ${describeRaw(x, depth + 1)}`).join(", ")} }`;
+  }
+  return `${typeof v}(${maskPiiText(String(v))})`;
+}
+
+/** 받은 시각 (시:분:초.밀리초). 로그 뷰어는 초까지만 보여 전문 사이 간격을 알 수 없어 함께 적는다. */
+function clockMs(now: number): string {
+  const d = new Date(now);
+  const p = (n: number, w = 2) => String(n).padStart(w, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+}
+
+/**
+ * 형식이 깨진 팜포인트 전문 — 운영 진단(log.status)에도 남긴다.
+ * 같은 줄이 연달아 나오면 접고, 다른 줄이 나올 때 반복 횟수를 함께 남긴다.
+ */
+function createBrokenTrmLogger(): (reason: string, bytes: Uint8Array) => void {
   let lastLine = "";
   let repeat   = 0;
-  return (line: string): void => {
+  return (reason, bytes) => {
+    const line =
+      `[단말기] 팜포인트 전문 형식 깨짐 → 처리 못 함(결제모듈로 넘어감) — ${reason}` +
+      ` · 받은 앞부분: ${trmHeadLabel(bytes)} · 확인 필요: 단말기`;
     if (line === lastLine) { repeat += 1; return; }
-    if (repeat > 0) log.debug(`[serial] ↑ 같은 전문 ${repeat}회 반복`);
-    log.debug(`[serial] ${line}`);
+    if (repeat > 0) log.status(`[단말기] ↑ 같은 형식 오류 ${repeat}회 더`);
+    log.status(line);
     lastLine = line;
     repeat   = 0;
   };
+}
+
+/**
+ * 팜포인트 전문 머리의 플래그 · CMD (예: "TRM 008"). 본문은 개인정보가 섞일 수 있어 보지 않는다.
+ * 머리 = STX(1) + "XX"(2) + 길이(4) + 플래그(3) + CMD(3).
+ */
+function trmHeadLabel(bytes: Uint8Array): string {
+  // 덜 받았으면 "못 받음", 받았는데 글자가 아니면 "읽을 수 없음".
+  const ascii = (name: string, from: number, len: number): string => {
+    if (bytes.length < from + len) return `${name} 못 받음`;
+    let s = "";
+    for (let i = from; i < from + len; i++) {
+      const b = bytes[i];
+      if (b < 0x20 || b > 0x7e) return `${name} 읽을 수 없음`;
+      s += String.fromCharCode(b);
+    }
+    return s;
+  };
+  return `${ascii("플래그", 7, 3)} ${ascii("CMD", 10, 3)}`;
+}
+
+/** 길이 헤더 4자리 (STX + "XX" 다음). 숫자가 아니면 null. */
+function readTrmLength(bytes: Uint8Array): number | null {
+  if (bytes.length < 7) return null;
+  for (let i = 3; i < 7; i++) if (!isDigit(bytes[i])) return null;
+  return parseInt(String.fromCharCode(bytes[3], bytes[4], bytes[5], bytes[6]), 10);
 }
 
 /**
@@ -188,8 +251,15 @@ export function createSerialTransport({ onFrame, onVanForward, onError }: Serial
     lastAliveLog: 0,
   };
 
-  const logRx  = createFoldedLogger();
-  const logVan = createFoldedLogger();
+  // 수신 원본 로그 (개발 · build:verbose 빌드에서만).
+  // 바로 앞과 똑같은 데이터가 연달아 오면 찍지 않고 세기만 하다가, 다른 데이터가 오면
+  // "같은 데이터 N회 더" 한 줄을 남긴다. 결제모듈 주기 신호(예: 02 31 00 00 33)가 로그를 덮지 않게.
+  // 비교는 가리기 전 원본 바이트로 한다 (번호만 다른 전문이 같은 것으로 접히지 않게).
+  let rxSeq    = 0;
+  let lastRxAt = 0;
+  let lastRx: Uint8Array | null = null;
+  let rxRepeat = 0;
+  const logBrokenTrm = createBrokenTrmLogger();
 
   /** 수신이 있을 때마다 호출. 처음 들어온 시점과 주기 수신량만 남긴다. */
   function noteSignal(): void {
@@ -221,20 +291,10 @@ export function createSerialTransport({ onFrame, onVanForward, onError }: Serial
 
   function forwardVan(bytes: Uint8Array): void {
     if (bytes.length === 0) return;
-    // TRM 으로 인식되지 않아 VAN 으로 넘기는 구간. 팜포인트 전문이 여기로 새면
-    // 게이트웨이까지 못 가므로, 어디로 빠졌는지 반드시 보이게 남긴다.
-    // 팜포인트 전문 조건(STX + "XX" + 숫자4)을 어디서 벗어났는지 함께 적어,
-    // 결제 전문이라 넘긴 것인지 팜포인트 전문이 마커 없이 와서 샌 것인지 구분한다.
-    logVan(`-> 결제모듈(VAN) 전달 — ${vanReason(bytes)} (${bytes.length} bytes) ${toHexMasked(bytes)}`);
+    // TRM 으로 인식되지 않아 VAN 으로 넘기는 구간. 받은 원본은 수신 로그(<= RX)에 이미 hex 로 남으므로
+    // 여기서는 따로 찍지 않는다 (같은 내용이 두 줄씩 쌓여 로그를 읽기 어려웠다).
     try { onVanForward?.(bytes); }
     catch (e) { onError?.(e); }
-  }
-
-  /** VAN 으로 넘기는 이유를 사람이 읽을 수 있게. */
-  function vanReason(bytes: Uint8Array): string {
-    if (bytes[0] !== C.COMM_STX)                    return "STX 로 시작하지 않음";
-    if (bytes[1] !== XX || bytes[2] !== XX)         return "팜포인트 마커 \"XX\" 없음";
-    return "길이 헤더 형식 불일치";
   }
 
   // 수신 타임아웃 — 미완성 잔여가 오래 남으면 KIS 잔여로 간주해 VAN 으로 흘려보낸다.
@@ -244,6 +304,16 @@ export function createSerialTransport({ onFrame, onVanForward, onError }: Serial
       state.idleTimer = null;
       if (state.buffer.length > 0) {
         log.debug(`[serial] 수신 타임아웃 — 잔여 (${state.buffer.length} bytes) VAN 중계`);
+        // 버퍼 맨 앞이 팜포인트 전문 시작(STX + "XX" …)이면 전문이 중간에 끊긴 것이다.
+        if (findTrmSignature(state.buffer).index === 0) {
+          const len = readTrmLength(state.buffer);
+          logBrokenTrm(
+            len !== null
+              ? `끝까지 오지 않음(길이 값 ${len} 기준 ${len + 1}바이트 중 ${state.buffer.length}바이트만 받음)`
+              : `앞부분만 오고 끊김(${state.buffer.length}바이트)`,
+            state.buffer,
+          );
+        }
         forwardVan(state.buffer);
         state.buffer = new Uint8Array(0);
       }
@@ -288,6 +358,7 @@ export function createSerialTransport({ onFrame, onVanForward, onError }: Serial
       );
       if (!Number.isFinite(pktLen) || pktLen < 11 || pktLen > MAX_BUFFER_BYTES) {
         // 비정상 길이 → 오탐. 이 STX 1바이트를 KIS 로 흘리고 재동기화.
+        logBrokenTrm(`길이 값 이상(${String(pktLen).padStart(4, "0")})`, buf);
         forwardVan(buf.slice(0, 1));
         state.buffer = buf.slice(1);
         continue;
@@ -299,6 +370,7 @@ export function createSerialTransport({ onFrame, onVanForward, onError }: Serial
 
       if (buf[pktLen - 1] !== C.COMM_ETX) {
         // ETX 위치 어긋남 → 오탐. 1바이트 흘리고 재동기화.
+        logBrokenTrm(`길이 값 ${pktLen}인데 그 위치(${pktLen}번째 바이트)에 ETX 없음`, buf);
         forwardVan(buf.slice(0, 1));
         state.buffer = buf.slice(1);
         continue;
@@ -415,14 +487,35 @@ export function createSerialTransport({ onFrame, onVanForward, onError }: Serial
     state.opened = true;
     state.unlisten = sdk.serial.listen((params) => {
       const chunk = params?.data;
-      if (!chunk || chunk.length === 0) return;
+      if (!chunk || chunk.length === 0) {
+        // 약속한 모양이 아니어도 받은 것은 그대로 남긴다 (처리는 하지 않는다).
+        const at = Date.now();
+        log.debug(`[serial] <= RX (data 없음 · 처리 안 함) ${clockMs(at)} 받은 값: ${describeRaw(params)}`);
+        return;
+      }
       const u8 = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
       // 연동 생존 신호 — 전문 종류와 무관하게 뭐라도 들어오면 연결은 살아있는 것이다.
       noteSignal();
-      // 시리얼로 들어온 원본 chunk — TRM/KIS 판별 전 단계. 단말기가 보낸 건 전부 여기 찍힌다.
+      // 시리얼로 들어온 원본 chunk — TRM/KIS 판별 전 단계. 단말기가 보낸 건 명세 형식과 관계없이 전부
+      // 받은 단위 그대로 남긴다. 단, 바로 앞과 똑같은 데이터가 연달아 오면 접는다 (위 rxRepeat).
+      // 순번 · 받은 시각(밀리초) · 직전 수신과의 간격을 함께 적어 전문 사이 간격을 볼 수 있게 한다.
+      // 순번은 접힌 것도 센다 — #1 다음 #151 이면 그 사이 같은 데이터가 149번 온 것.
       // 길이는 hex 와 헷갈리지 않게 괄호로 분리한다 ("5B" 를 0x5B 로 오독하는 것 방지).
-      // 같은 전문이 연달아 오면 접어서 횟수로만 남긴다.
-      logRx(`<= RX (${u8.length} bytes) ${toHexMasked(u8)}`);
+      // 휴대폰 번호로 보이는 구간만 ** 로 가린다 (toHexMasked).
+      const rxAt = Date.now();
+      rxSeq += 1;
+      const gap = lastRxAt ? ` (+${rxAt - lastRxAt}ms)` : "";
+      if (lastRx && sameBytes(lastRx, u8)) {
+        rxRepeat += 1;
+      } else {
+        if (rxRepeat > 0) {
+          log.debug(`[serial] <= RX ↑ 바로 위와 같은 데이터 ${rxRepeat}회 더 (마지막 ${clockMs(lastRxAt)})`);
+        }
+        log.debug(`[serial] <= RX #${rxSeq} ${clockMs(rxAt)}${gap} (${u8.length} bytes) ${toHexMasked(u8)}`);
+        lastRx   = u8.slice();
+        rxRepeat = 0;
+      }
+      lastRxAt = rxAt;
       try {
         appendBuffer(u8);
         processBuffer(); // TRM → onFrame, KIS → onVanForward

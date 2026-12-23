@@ -7,6 +7,8 @@
  *   2) 라우터에 뷰 등록 후 시작
  *   3) 소켓 이벤트 → 화면 라우팅 콜백 연결
  */
+// 실시간 로그 상자 (dev zip · 개발 서버 전용, 운영 빌드에서는 빠진다). log.ts 보다 먼저 console 을 감싸야 해서 맨 앞에 둔다.
+import "./utils/dev-log-overlay";
 import { ensureInit, API_ENV_LABEL, currentBusinessNumber, currentSerialNumber } from "./api/config";
 import { initMonitoring, setTerminalTags } from "./monitoring/sentry";
 import { start as startAppSession, setConfig as setAppConfig, stop as stopAppSession } from "./features/app-session/app-session.service";
