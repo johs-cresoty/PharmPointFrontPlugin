@@ -59,11 +59,16 @@ export default function SettingsShell({
         <button
           type="button"
           onClick={onExit}
-          className="mb-[52px] flex w-full items-center gap-[4px] rounded-[12px] px-[10px] py-[6px] text-[16px] font-medium leading-[1.35] text-ui-text-sub"
+          className="flex w-full items-center gap-[4px] rounded-[12px] px-[10px] py-[6px] text-[16px] font-medium leading-[1.35] text-ui-text-sub"
         >
           <img src="/icon_exit.svg" alt="" width={24} height={24} className="size-[24px]" />
           나가기
         </button>
+
+        {/* 앱 버전 — package.json 버전을 빌드 때 넣는다 (vite.config.ts 의 __APP_VERSION__). 단말에 올라간 버전 확인용 */}
+        <p className="mb-[30px] mt-[12px] px-[10px] text-[12px] leading-[1.35] text-ui-text-sub opacity-70">
+          v{__APP_VERSION__}
+        </p>
       </aside>
 
       {/* 우측 콘텐츠 — 선택된 메뉴 화면 */}
