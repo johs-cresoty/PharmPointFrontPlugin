@@ -122,6 +122,61 @@ export function PointUnavailablePopup({
   );
 }
 
+// ── 테마설정 MY 테마 팝업 — Figma「커넥트_고객화면_디자인」 261221 09-5-10 · 09-5-11 · 09-5-12 ──
+// popup01 과 같은 틀(486, 위 20 · 아래 30 · 좌우 23, 모서리 22). 아이콘 · 제목 한 줄 · 설명 한 줄(간격 8).
+
+/** 아이콘 + 제목 한 줄 + 설명 한 줄. */
+function PopupHeadWithMessage({ title, message }: { title: string; message: string }) {
+  return (
+    <div className="flex w-full flex-col items-center gap-[8px] text-center">
+      {ALERT_ICON}
+      <p className="whitespace-nowrap text-[28px] font-medium leading-[1.35] tracking-[-0.28px] text-ui-text">{title}</p>
+      <p className="whitespace-nowrap text-[18px] font-normal leading-[1.4] text-ui-text-sub">{message}</p>
+    </div>
+  );
+}
+
+/** Figma popup_btn 보조 — Surface Blue 바탕, Text Sub 글자. */
+function PopupSubButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex h-[75px] w-full items-center justify-center rounded-[16px] bg-ui-surface-blue text-[26px] font-bold leading-[1.4] text-ui-text-sub"
+    >
+      {children}
+    </button>
+  );
+}
+
+/** 09-5-10 — 사진을 삭제할까요? [삭제] [취소] */
+export function DeletePhotoConfirmPopup({ onDelete, onCancel }: { onDelete: () => void; onCancel: () => void }) {
+  return (
+    <PopupFrame>
+      <PopupHeadWithMessage title="사진을 삭제할까요?" message="대기화면에서도 빠져요" />
+      <div className="flex w-full flex-col gap-[12px]">
+        <PopupButton onClick={onDelete}>삭제</PopupButton>
+        <PopupSubButton onClick={onCancel}>취소</PopupSubButton>
+      </div>
+    </PopupFrame>
+  );
+}
+
+/** 09-5-11 · 09-5-12 — 사진을 삭제하지 못했어요 · 저장하지 못했어요. [확인] */
+export function TryAgainLaterPopup({ title, onConfirm }: { title: string; onConfirm: () => void }) {
+  return (
+    <PopupFrame>
+      <PopupHeadWithMessage title={title} message="잠시 후 다시 시도해주세요" />
+      <div className="flex w-full flex-col gap-[12px]">
+        <PopupButton onClick={onConfirm}>확인</PopupButton>
+      </div>
+    </PopupFrame>
+  );
+}
+
+/** 사진 올리기 화면(09-8-2 · 09-8-3)의 안내 아이콘 — 팝업 아이콘과 같은 그림. */
+export const NOTICE_ICON = ALERT_ICON;
+
 /** popup04 — 대기화면으로 이동합니다 + 남은 초. [계속 사용할게요] */
 export function InactivityPopup({ remaining, onContinue }: { remaining: number; onContinue: () => void }) {
   return (

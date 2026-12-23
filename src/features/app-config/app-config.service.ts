@@ -139,3 +139,56 @@ export async function getPriceDisplayTheme(): Promise<PriceDisplayTheme> {
 export async function setPriceDisplayTheme(theme: PriceDisplayTheme): Promise<void> {
   await writeString(StorageKeys.PRICE_DISPLAY_THEME, theme);
 }
+
+// ── MY 테마 (서버 값을 담아 두는 곳) ─────────────
+
+/** MY 사진 한 장 — 설정 불러오기 myImages. */
+export type MyImage = { imageId: string; imageUrl: string };
+
+/** themeIndex 5 = MY 테마. */
+export const MY_THEME_INDEX = 5;
+
+async function readJson(key: string): Promise<unknown> {
+  const raw = await readString(key, null);
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+/** 이 매장이 올린 MY 사진 (마지막으로 받은 목록). */
+export async function getMyImages(): Promise<MyImage[]> {
+  const v = await readJson(StorageKeys.MY_IMAGES);
+  if (!Array.isArray(v)) return [];
+  return v.filter((x): x is MyImage =>
+    typeof x?.imageId === "string" && typeof x?.imageUrl === "string" && x.imageUrl.startsWith("https://"));
+}
+
+export async function setMyImages(images: MyImage[]): Promise<void> {
+  await writeString(StorageKeys.MY_IMAGES, JSON.stringify(images));
+}
+
+/** MY 테마로 고른 사진 ID (고른 순서). */
+export async function getMyThemeImageIds(): Promise<string[]> {
+  const v = await readJson(StorageKeys.MY_THEME_IMAGE_IDS);
+  return Array.isArray(v) ? v.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
+}
+
+export async function setMyThemeImageIds(ids: string[]): Promise<void> {
+  await writeString(StorageKeys.MY_THEME_IMAGE_IDS, JSON.stringify(ids));
+}
+
+/** MY 테마 사진 전환 시간(초). */
+export async function getMyThemeIntervalSeconds(): Promise<number> {
+  const raw = await readString(StorageKeys.MY_THEME_INTERVAL_SECONDS, null);
+  const n = parseInt(raw ?? "", 10);
+  return Number.isFinite(n) && n >= 1 ? n : StorageDefaults.MY_THEME_INTERVAL_SECONDS;
+}
+
+export async function setMyThemeIntervalSeconds(seconds: number): Promise<void> {
+  await writeString(StorageKeys.MY_THEME_INTERVAL_SECONDS, Math.max(1, Math.trunc(seconds) || StorageDefaults.MY_THEME_INTERVAL_SECONDS));
+}
+
+/** 대기화면에 보일 MY 사진 주소 — 고른 순서. MY 테마가 아니거나 보일 사진이 없으면 빈 배열. */
+export function myThemeImageUrls(themeIndex: number, images: MyImage[], ids: string[]): string[] {
+  if (themeIndex !== MY_THEME_INDEX) return [];
+  return ids.map((id) => images.find((img) => img.imageId === id)?.imageUrl).filter((u): u is string => !!u);
+}

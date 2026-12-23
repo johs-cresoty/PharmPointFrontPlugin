@@ -32,6 +32,8 @@ const PHONE_KEYS = new Set(["CST_HP", "customerPhone", "phone"]);
 const REDACT_KEYS = new Set([
   "CST_NAME", "customerName",
   "token", "refreshToken", "accessToken", "password",
+  // QR 링크 만들기 응답 — # 뒤가 휴대폰 업로드 토큰이다 (명세: 업로드 토큰 원문 · uploadUrl 은 로그 X)
+  "uploadUrl",
 ]);
 
 /** 본문 로그 상한 — 긴 목록 응답이 콘솔을 덮는 것을 막는다. */

@@ -15,7 +15,8 @@ import { start as startAppSession, setConfig as setAppConfig, stop as stopAppSes
 import { getPointUseConfig } from "./features/app-config/app-config.service";
 import { getCurrentPath, navigate, register, start as startRouter } from "./router";
 
-import { renderHome, isIdleActive, setMarketingRequest } from "./pages/home";
+import { renderHome, isIdleActive, reloadIdleConfig, setMarketingRequest } from "./pages/home";
+import { pullSettingsFromServer } from "./features/app-config/settings-sync.service";
 import { renderMemberSearch } from "./pages/member-search";
 import { renderPointEarnFlow, isTerminalEarnContext, clearEarnContext } from "./pages/point-earn-flow";
 import { renderPointUseFlow, isTerminalUseContext, clearUseContext } from "./pages/point-use-flow";
@@ -136,6 +137,10 @@ async function bootstrap(): Promise<void> {
     startRouter();
     return;
   }
+
+  // 서버 설정 — 기다리지 않는다 (위 포인트 설정과 같은 이유: 소켓 기동을 밀지 않게).
+  // 받으면 단말 저장소에 반영하고 대기화면을 다시 읽는다. 실패하면 단말 값을 그대로 쓴다.
+  void pullSettingsFromServer().then(() => reloadIdleConfig());
 
   // 소켓 세션 — 앱 lifecycle 하나에 1회. 라우터 이동해도 유지.
   // (플러그인 설정에 다녀오면 다시 시작할 수 있게 핸들러를 따로 둔다 — 아래 '세션 다시 시작')

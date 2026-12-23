@@ -11,18 +11,22 @@ import type { ReactNode } from "react";
  *
  * 저장 버튼은 Figma 대로 늘 같은 모양이다. 저장할 것이 없거나 값이 올바르지 않으면
  * 눌러도 아무 일도 없다 (canSave 가 false).
+ * 단, grayWhenDisabled 를 주면 canSave 가 false 일 때 회색(Disabled)으로 보인다
+ * (테마설정 — Figma 261221 대기화면 MY 테마 09-5).
  */
 export default function SettingLayout({
   title,
   canSave,
   onSave,
   savedToast,
+  grayWhenDisabled = false,
   children,
 }: {
   title: string;
   canSave: boolean;
   onSave: () => void;
   savedToast: boolean;
+  grayWhenDisabled?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -43,7 +47,9 @@ export default function SettingLayout({
       <button
         type="button"
         onClick={() => canSave && onSave()}
-        className="mb-[33px] flex h-[75px] w-[320px] shrink-0 items-center justify-center rounded-[16px] bg-ui-primary text-[26px] font-bold leading-[1.4] text-white"
+        className={`mb-[33px] flex h-[75px] w-[320px] shrink-0 items-center justify-center rounded-[16px] text-[26px] font-bold leading-[1.4] text-white ${
+          grayWhenDisabled && !canSave ? "bg-ui-disabled" : "bg-ui-primary"
+        }`}
       >
         저장
       </button>

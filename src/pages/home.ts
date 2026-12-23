@@ -4,7 +4,16 @@
  * 특수 진입 (CAT_REQUEST_NUM / CAT_REQUEST_CUSTOMER) 은 sessionStorage 로 신호받아
  * phone/customer 입력 서브뷰로 전환.
  */
-import { getIdleThemeIndex, getInactivityTimeoutSeconds, getPointUseConfig, isLookupEnabled } from "../features/app-config/app-config.service";
+import {
+  getIdleThemeIndex,
+  getInactivityTimeoutSeconds,
+  getMyImages,
+  getMyThemeImageIds,
+  getMyThemeIntervalSeconds,
+  getPointUseConfig,
+  isLookupEnabled,
+  myThemeImageUrls,
+} from "../features/app-config/app-config.service";
 import { refreshPriceDisplayTheme } from "./price-display";
 import { setConfig as setAppSessionConfig } from "../features/app-session/app-session.service";
 import { getPointBalance } from "../features/point-inquiry/point-inquiry.service";
@@ -35,8 +44,11 @@ let idleActive = false;
 // 대기화면에 보일 매장명 (토스 매장 정보). 매장명은 늘 보인다 — 길게 눌러 관리자로 들어가는 자리다.
 // 아직 못 읽었으면 null.
 let idleStoreName: string | null = null;
-// 대기화면 배경 테마 (환경설정 > 테마설정). 0 = 테마A.
+// 대기화면 배경 테마 (환경설정 > 테마설정). 0 = 테마A, 5 = MY 테마.
 let idleThemeIndex = 0;
+// MY 테마로 보일 사진 주소 (고른 순서) · 전환 시간. MY 테마가 아니면 빈 배열.
+let idleMyImageUrls: string[] = [];
+let idleMyIntervalSeconds = 5;
 // [포인트 조회] 버튼 노출 (환경설정 > 포인트 설정 > 포인트 조회 기능 사용 여부).
 // 아직 못 읽었으면 null — 읽기 전에는 보이지 않는다(미사용 매장에서 버튼이 잠깐 보였다 사라지지 않게).
 let idleLookupEnabled: boolean | null = null;
@@ -62,6 +74,8 @@ let marketingFlowSeq = 0;
 function drawIdle(): void {
   showIdle({
     themeIndex: idleThemeIndex,
+    myImageUrls: idleMyImageUrls,
+    myIntervalSeconds: idleMyIntervalSeconds,
     storeName: idleStoreName,
     onLookup: () => { navigate("/member-search"); },
     showLookup: idleLookupEnabled === true,
@@ -104,6 +118,9 @@ async function syncIdleConfig(): Promise<void> {
   const storeName = await loadStoreName();
   if (storeName) idleStoreName = storeName;
   idleThemeIndex = await getIdleThemeIndex();
+  const [myImages, myIds, myInterval] = await Promise.all([getMyImages(), getMyThemeImageIds(), getMyThemeIntervalSeconds()]);
+  idleMyImageUrls = myThemeImageUrls(idleThemeIndex, myImages, myIds);
+  idleMyIntervalSeconds = myInterval;
   idleLookupEnabled = await isLookupEnabled();
   if (idleActive) drawIdle();
 
@@ -298,6 +315,11 @@ function renderMarketingConsent(src: MarketingSource): void {
  * 경로만으로는 고객이 조작 중인지 알 수 없다. 가격표시기 전환처럼 대기 상태에서만
  * 허용해야 하는 처리에서 이 값을 확인한다.
  */
+/** 설정이 바뀌었을 때(앱 시작 시 서버 설정 반영 등) 대기화면 설정을 다시 읽는다. 대기화면이 아니면 다시 그리지 않는다. */
+export function reloadIdleConfig(): void {
+  void syncIdleConfig();
+}
+
 export function isIdleActive(): boolean {
   return idleActive;
 }

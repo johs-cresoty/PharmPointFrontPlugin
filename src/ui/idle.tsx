@@ -26,8 +26,12 @@ const SETTINGS_TAP_GAP_MS = 1000;
 const SETTINGS_TAP_AREA = 120;
 
 export type IdleOptions = {
-  /** 대기화면 배경 테마 번호 (0 = 테마A). */
+  /** 대기화면 배경 테마 번호 (0 = 테마A, 5 = MY 테마). */
   themeIndex: number;
+  /** MY 테마로 보일 사진 주소 (고른 순서). 비어 있으면 테마 사진 — MY 테마인데 비었으면 테마A. */
+  myImageUrls: string[];
+  /** MY 테마 사진 전환 시간(초). */
+  myIntervalSeconds: number;
   /** 매장명 (토스 매장 정보). 아직 못 읽었으면 null. */
   storeName: string | null;
   onLookup: () => void;
@@ -46,7 +50,8 @@ export function showIdle(opts: IdleOptions): void {
 }
 
 function IdleScreen(o: IdleOptions) {
-  const theme = themeAt(o.themeIndex);
+  const useMy = o.myImageUrls.length > 0;
+  const theme = themeAt(useMy ? 0 : o.themeIndex);
   const [showAdmin, setShowAdmin] = useState(false);
   const pressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -77,8 +82,11 @@ function IdleScreen(o: IdleOptions) {
   return (
     <IdleView
       image={theme.image}
-      objectPosition={theme.objectPosition}
-      storeNameGap={theme.storeNameGap}
+      images={useMy ? o.myImageUrls : undefined}
+      intervalSeconds={o.myIntervalSeconds}
+      bottomDim={useMy}
+      objectPosition={useMy ? "center" : theme.objectPosition}
+      storeNameGap={useMy ? 25.4 : theme.storeNameGap}
       storeName={o.storeName}
       onLookup={o.onLookup}
       showLookup={o.showLookup}

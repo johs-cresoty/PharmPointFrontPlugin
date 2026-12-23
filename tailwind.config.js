@@ -33,6 +33,7 @@ export default {
           disabled:       "#D0D0D0", // Disabled     — 포인트 부족 배지 테두리
           surface:        "#F3F7FA", // Surface      — 키패드·토글 바탕
           "surface-blue": "#E8F4FF", // Surface Blue — 보조 버튼 바탕
+          "icon-gray":    "#B1B6BC", // Icon Gray    — MY 사진 칸 바탕(사진이 뜨기 전)
           error:          "#F8552C", // Error        — 오류 문구
           "error-surface": "#FFEBDF", // Error Surface — 오류 입력란 바탕 (테두리 Error Border #F87C4F)
         },

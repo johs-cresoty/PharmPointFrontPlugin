@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 
 // 대기화면 — 배경 테마 + 매장명 + [포인트 조회].
 //
@@ -15,8 +15,17 @@ const STORE_NAME_MAX_PX = 80;
 const STORE_NAME_MIN_PX = 12;
 
 export type IdleViewProps = {
-  /** 배경 이미지 경로. */
+  /** 배경 이미지 경로. images 를 주면 쓰지 않는다. */
   image: string;
+  /**
+   * MY 테마 사진 (Figma 261221 01-6). 고른 순서대로 intervalSeconds 마다 다음 사진으로 바로 바뀌고,
+   * 마지막 다음은 1번. 1장이면 고정. 비우면 image 를 쓴다.
+   */
+  images?: string[];
+  /** MY 테마 사진 전환 시간(초). 기본 10. */
+  intervalSeconds?: number;
+  /** 아래쪽 어둡게 — MY 테마 사진 위 매장명 · 버튼이 읽히도록 (Figma 01-6 bottom_dim). */
+  bottomDim?: boolean;
   /** 배경을 화면 비율로 자를 때 남길 위치 (CSS object-position). */
   objectPosition?: string;
   /** 매장명. 비우면 표시하지 않는다. */
@@ -51,15 +60,37 @@ export default function IdleView(p: IdleViewProps) {
     }
   }, [p.storeName]);
 
+  const slides = p.images && p.images.length > 0 ? p.images : null;
+  const current = useSlideIndex(slides?.length ?? 0, p.intervalSeconds ?? 10);
+
   return (
     <div className="relative h-full w-full select-none overflow-hidden bg-white font-display">
-      <img
-        src={p.image}
-        alt=""
-        draggable={false}
-        className="absolute inset-0 size-full object-cover"
-        style={{ objectPosition: p.objectPosition ?? "center" }}
-      />
+      {slides ? (
+        // 사진을 모두 겹쳐 두고 지금 사진만 보인다 — 바뀔 때 새로 받느라 비는 순간이 없다.
+        slides.map((src, i) => (
+          <img
+            key={`${i}-${src}`}
+            src={src}
+            alt=""
+            draggable={false}
+            className="absolute inset-0 size-full object-cover"
+            style={{ visibility: i === current ? "visible" : "hidden" }}
+          />
+        ))
+      ) : (
+        <img
+          src={p.image}
+          alt=""
+          draggable={false}
+          className="absolute inset-0 size-full object-cover"
+          style={{ objectPosition: p.objectPosition ?? "center" }}
+        />
+      )}
+
+      {/* 아래쪽 어둡게 — Figma 01-6: y=494 부터 높이 360, 투명 → 검정 45% */}
+      {p.bottomDim && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[360px] bg-gradient-to-b from-black/0 to-black/45" />
+      )}
 
       <div className="absolute inset-x-0 bottom-[80px] flex flex-col items-center">
         {p.storeName && (
@@ -91,4 +122,17 @@ export default function IdleView(p: IdleViewProps) {
       {p.children}
     </div>
   );
+}
+
+/** 사진 n장을 seconds 마다 다음으로 넘긴다 (마지막 다음은 0). 1장 이하면 늘 0. */
+function useSlideIndex(count: number, seconds: number): number {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    setIndex(0);
+    if (count < 2) return;
+    const ms = Math.max(1, Math.floor(seconds)) * 1000;
+    const id = setInterval(() => setIndex((i) => (i + 1) % count), ms);
+    return () => clearInterval(id);
+  }, [count, seconds]);
+  return count > 0 ? Math.min(index, count - 1) : 0;
 }
