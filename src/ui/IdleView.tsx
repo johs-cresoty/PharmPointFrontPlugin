@@ -20,11 +20,13 @@ export type IdleViewProps = {
   /**
    * MY 테마 사진 (Figma 261221 01-6). 고른 순서대로 intervalSeconds 마다 다음 사진으로 바로 바뀌고,
    * 마지막 다음은 1번. 1장이면 고정. 비우면 image 를 쓴다.
+   * 불러오지 못한 사진은 순서에서 빼고, 모두 못 불러오면 image(기본 테마)로 보인다.
+   * 실패 기록은 화면이 새로 그려지거나(다시 진입) 사진 목록이 바뀌면 지우고 다시 불러온다.
    */
   images?: string[];
   /** MY 테마 사진 전환 시간(초). 기본 10. */
   intervalSeconds?: number;
-  /** 아래쪽 어둡게 — MY 테마 사진 위 매장명 · 버튼이 읽히도록 (Figma 01-6 bottom_dim). */
+  /** 아래쪽 어둡게 — MY 테마 사진 위 매장명 · 버튼이 읽히도록 (Figma 01-6 bottom_dim). MY 사진을 보일 때만 적용. */
   bottomDim?: boolean;
   /** 배경을 화면 비율로 자를 때 남길 위치 (CSS object-position). */
   objectPosition?: string;
@@ -60,8 +62,11 @@ export default function IdleView(p: IdleViewProps) {
     }
   }, [p.storeName]);
 
-  const slides = p.images && p.images.length > 0 ? p.images : null;
-  const current = useSlideIndex(slides?.length ?? 0, p.intervalSeconds ?? 10);
+  const all = p.images ?? [];
+  const failed = useFailedImages(all);
+  const live = all.filter((src) => !failed.has(src));
+  const slides = live.length > 0 ? live : null;
+  const current = useSlideIndex(live.length, p.intervalSeconds ?? 10);
 
   return (
     <div className="relative h-full w-full select-none overflow-hidden bg-white font-display">
@@ -69,10 +74,11 @@ export default function IdleView(p: IdleViewProps) {
         // 사진을 모두 겹쳐 두고 지금 사진만 보인다 — 바뀔 때 새로 받느라 비는 순간이 없다.
         slides.map((src, i) => (
           <img
-            key={`${i}-${src}`}
+            key={src}
             src={src}
             alt=""
             draggable={false}
+            onError={() => failed.add(src)}
             className="absolute inset-0 size-full object-cover"
             style={{ visibility: i === current ? "visible" : "hidden" }}
           />
@@ -88,7 +94,7 @@ export default function IdleView(p: IdleViewProps) {
       )}
 
       {/* 아래쪽 어둡게 — Figma 01-6: y=494 부터 높이 360, 투명 → 검정 45% */}
-      {p.bottomDim && (
+      {p.bottomDim && slides && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[360px] bg-gradient-to-b from-black/0 to-black/45" />
       )}
 
@@ -123,6 +129,35 @@ export default function IdleView(p: IdleViewProps) {
     </div>
   );
 }
+
+/**
+ * MY 사진 중 불러오지 못한 것. add(src) 로 기록한다.
+ * 사진 목록이 바뀌면 기록을 지운다 (새 목록은 처음부터 다시 불러온다).
+ * 로그에는 장 수만 남긴다 (사진 주소는 남기지 않는다).
+ */
+function useFailedImages(images: readonly string[]): { has: (src: string) => boolean; add: (src: string) => void } {
+  const listKey = images.join("\n");
+  const [state, setState] = useState<{ key: string; srcs: ReadonlySet<string> }>({ key: listKey, srcs: new Set() });
+  const srcs = state.key === listKey ? state.srcs : EMPTY_SET;
+
+  useEffect(() => {
+    if (srcs.size === 0) return;
+    const fallback = srcs.size >= images.length ? " — 기본 테마로 보임" : "";
+    console.warn(`[Idle] MY 사진 ${images.length}장 중 ${srcs.size}장 불러오기 실패${fallback}`);
+  }, [srcs, images.length]);
+
+  return {
+    has: (src) => srcs.has(src),
+    add: (src) =>
+      setState((prev) => {
+        const base = prev.key === listKey ? prev.srcs : EMPTY_SET;
+        if (base.has(src)) return prev;
+        return { key: listKey, srcs: new Set(base).add(src) };
+      }),
+  };
+}
+
+const EMPTY_SET: ReadonlySet<string> = new Set();
 
 /** 사진 n장을 seconds 마다 다음으로 넘긴다 (마지막 다음은 0). 1장 이하면 늘 0. */
 function useSlideIndex(count: number, seconds: number): number {

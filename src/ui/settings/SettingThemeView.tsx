@@ -277,7 +277,8 @@ export default function SettingThemeView({
       {showPreview && (
         <div className="fixed inset-0 z-50">
           <IdleView
-            image={firstMyUrl ?? previewBg.image}
+            image={previewBg.image}
+            images={firstMyUrl ? [firstMyUrl] : undefined}
             objectPosition={firstMyUrl ? "center" : previewBg.objectPosition}
             bottomDim={!!firstMyUrl}
             storeName={storeName}
