@@ -111,7 +111,7 @@ function toSettingsResponse(d: Record<string, unknown>): PluginSettingsResponse 
     inactiveCloseTimeout: toInt(d.inactiveCloseTimeout, 30, 1),
     myImages: toMyImages(d.myImages),
     myThemeImageIds: toIdList(d.myThemeImageIds),
-    myThemeIntervalSeconds: toInt(d.myThemeIntervalSeconds, 10, 1),
+    myThemeIntervalSeconds: toInt(d.myThemeIntervalSeconds, 5, 1),
     saved: d.saved === true,
   };
 }

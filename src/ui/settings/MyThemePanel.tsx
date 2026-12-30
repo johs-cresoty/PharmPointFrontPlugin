@@ -16,15 +16,15 @@ export type MyImage = { imageId: string; imageUrl: string };
 export const MY_IMAGE_MAX = 6;
 
 /** 사진 전환 시간 — [+]/[−] 한 번에 바뀌는 초, 가장 작은 값. 가장 큰 값은 두지 않는다. */
-export const MY_INTERVAL_STEP = 10;
-export const MY_INTERVAL_MIN = 10;
+export const MY_INTERVAL_STEP = 5;
+export const MY_INTERVAL_MIN = 5;
 
-/** [+] — 다음 10의 배수 (7→10, 10→20). */
+/** [+] — 다음 5의 배수 (7→10, 10→15). */
 function nextInterval(seconds: number): number {
   return (Math.floor(seconds / MY_INTERVAL_STEP) + 1) * MY_INTERVAL_STEP;
 }
 
-/** [−] — 이전 10의 배수, 가장 작은 값 아래로는 가지 않는다 (25→20, 20→10). */
+/** [−] — 이전 5의 배수, 가장 작은 값 아래로는 가지 않는다 (7→5, 15→10, 5→5). */
 function prevInterval(seconds: number): number {
   return Math.max(MY_INTERVAL_MIN, (Math.ceil(seconds / MY_INTERVAL_STEP) - 1) * MY_INTERVAL_STEP);
 }

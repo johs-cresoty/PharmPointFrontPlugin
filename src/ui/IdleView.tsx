@@ -24,7 +24,7 @@ export type IdleViewProps = {
    * 실패 기록은 화면이 새로 그려지거나(다시 진입) 사진 목록이 바뀌면 지우고 다시 불러온다.
    */
   images?: string[];
-  /** MY 테마 사진 전환 시간(초). 기본 10. */
+  /** MY 테마 사진 전환 시간(초). 기본 5. */
   intervalSeconds?: number;
   /** 아래쪽 어둡게 — MY 테마 사진 위 매장명 · 버튼이 읽히도록 (Figma 01-6 bottom_dim). MY 사진을 보일 때만 적용. */
   bottomDim?: boolean;
@@ -66,7 +66,7 @@ export default function IdleView(p: IdleViewProps) {
   const failed = useFailedImages(all);
   const live = all.filter((src) => !failed.has(src));
   const slides = live.length > 0 ? live : null;
-  const current = useSlideIndex(live.length, p.intervalSeconds ?? 10);
+  const current = useSlideIndex(live.length, p.intervalSeconds ?? 5);
 
   return (
     <div className="relative h-full w-full select-none overflow-hidden bg-white font-display">

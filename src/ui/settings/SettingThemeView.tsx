@@ -17,7 +17,7 @@ export type PriceDisplayTheme = "LIGHT" | "DARK";
 export const MY_THEME_INDEX = 5;
 
 /** MY 테마 사진 전환 시간 기본값(초). */
-export const MY_THEME_INTERVAL_DEFAULT = 10;
+export const MY_THEME_INTERVAL_DEFAULT = 5;
 
 export type ThemeSetting = {
   themeIndex: number;
